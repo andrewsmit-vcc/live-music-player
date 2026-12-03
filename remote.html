@@ -1,4 +1,4 @@
-<!-- version: 1.0.0 -->
+<!-- version: 1.1.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -175,7 +175,8 @@ p { line-height: 1.5; color: var(--text-muted); }
 .song-title { font-weight: 600; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 .song-notes { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-time { font-size: 0.85rem; color: #475569; font-variant-numeric: tabular-nums; }
-.cue-btn { margin-left: 0.25rem; }
+.song-actions { display: flex; gap: 0.5rem; margin-left: 0.25rem; }
+.song-actions .btn { min-width: 64px; min-height: 40px; }
 
 .footer { text-align: center; }
 
@@ -278,7 +279,7 @@ p { line-height: 1.5; color: var(--text-muted); }
         <div class="glass-panel list-panel">
             <div class="list-head">
                 <h3>Running order</h3>
-                <p>Tap a song, then tap Cue to cue it on the laptop.</p>
+                <p>Tap a song, then Cue to get it ready, or Play to start it straight away.</p>
             </div>
             <ul id="songs" class="songs"></ul>
         </div>
@@ -479,14 +480,18 @@ p { line-height: 1.5; color: var(--text-muted); }
             if (song.notes) main.append(el('div', 'song-notes', song.notes.replace(/\s+/g, ' ')));
             li.append(el('span', 'song-num', String(i + 1)), main, el('span', 'song-time', fmt(song.length)));
             if (i === selected) {
-                const b = el('button', 'btn primary small cue-btn', 'Cue');
-                b.type = 'button';
-                b.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    selected = -1;
-                    send('cue', i, b);
+                const actions = el('div', 'song-actions');
+                [['cue', 'btn small', 'Cue'], ['cueplay', 'btn primary small', 'Play']].forEach(([action, cls, label]) => {
+                    const b = el('button', cls, label);
+                    b.type = 'button';
+                    b.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        selected = -1;
+                        send(action, i, b);
+                    });
+                    actions.append(b);
                 });
-                li.append(b);
+                li.append(actions);
             }
             li.addEventListener('click', () => {
                 selected = selected === i ? -1 : i;
@@ -499,7 +504,7 @@ p { line-height: 1.5; color: var(--text-muted); }
     setInterval(() => { if (view === 'remote') renderTime(); }, 250);
 
     // ---------- commands ----------
-    const LABELS = { play: 'Play', pause: 'Pause', next: 'Next', prev: 'Previous', restart: 'To start', cue: 'Cue' };
+    const LABELS = { play: 'Play', pause: 'Pause', next: 'Next', prev: 'Previous', restart: 'To start', cue: 'Cue', cueplay: 'Play' };
 
     async function send(action, index, button) {
         if (button) {
@@ -508,11 +513,11 @@ p { line-height: 1.5; color: var(--text-muted); }
         }
         try {
             const body = { action: action };
-            if (action === 'cue') body.index = index;
+            if (action === 'cue' || action === 'cueplay') body.index = index;
             const r = await api('api/remote/command', 'POST', body);
             if (r.status === 401) { show('pair'); showToast('This phone needs to be paired again', 'danger'); return; }
             if (!r.ok) { showToast((r.data && r.data.error) || 'Could not send', 'danger'); return; }
-            showToast('Sent: ' + LABELS[action] + (action === 'cue' ? ' song ' + (index + 1) : ''), 'info');
+            showToast('Sent: ' + LABELS[action] + (index !== null && index !== undefined ? ' song ' + (index + 1) : ''), 'info');
             if (data && !data.connected) showToast('The laptop looks offline. It will act when it reconnects, if within about 30 seconds.', 'danger');
             setTimeout(refresh, Math.min(1500, (data && data.pollSeconds || 2) * 1000));
         } catch (e) {

@@ -1,4 +1,4 @@
-<!-- version: 3.1.0 -->
+<!-- version: 3.2.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -2231,7 +2231,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         }
     }
 
-    const REMOTE_LABELS = { play: 'Play', pause: 'Pause', next: 'Next', prev: 'Previous', back: 'Back', restart: 'To start', cue: 'Cue' };
+    const REMOTE_LABELS = { play: 'Play', pause: 'Pause', next: 'Next', prev: 'Previous', back: 'Back', restart: 'To start', cue: 'Cue', cueplay: 'Play' };
 
     function runRemoteCommand(c) {
         switch (c.action) {
@@ -2242,11 +2242,15 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
             case 'back': back(); break;
             case 'restart': restart(); break;
             case 'cue':
-                if (Number.isInteger(c.index) && state.cues[c.index]) setCurrent(state.cues[c.index].id);
+            case 'cueplay':                      // cue the song, and for "cueplay" start it straight away
+                if (!Number.isInteger(c.index) || !state.cues[c.index]) return;
+                setCurrent(state.cues[c.index].id);
+                if (c.action === 'cueplay') play();
                 break;
             default: return;
         }
-        showToast('Phone: ' + REMOTE_LABELS[c.action] + (c.action === 'cue' ? ' song ' + (c.index + 1) : ''), 'info');
+        const songNo = c.action === 'cue' || c.action === 'cueplay' ? ' song ' + (c.index + 1) : '';
+        showToast('Phone: ' + REMOTE_LABELS[c.action] + songNo, 'info');
     }
 
     function remoteOk() {

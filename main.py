@@ -1,4 +1,4 @@
-# version: 1.0.0
+# version: 1.1.0
 """Live Music Player - rehearsal remote control.
 
 A single HTTP Cloud Run function (entry point: ``remote``) backed by Firestore.
@@ -55,7 +55,7 @@ PAIR_MAX_FAILS = 10                      # wrong codes allowed per window...
 PAIR_WINDOW = 10 * 60                    # ...of 10 minutes
 STATUS_HEARTBEAT = 5                     # seconds between status writes when nothing changes
 KEEP_COMMANDS = 50
-ACTIONS = {"play", "pause", "next", "prev", "back", "restart", "cue"}
+ACTIONS = {"play", "pause", "next", "prev", "back", "restart", "cue", "cueplay"}   # cueplay = cue a song and play it
 PLAY_STATES = {"stopped", "playing", "paused"}
 
 SECURITY_HEADERS = {
@@ -438,7 +438,7 @@ def remote_command(request):
         if not cur or int(cur.get("epoch", -1)) != phone["e"]:
             return None, ("unpaired", 0)
         idx = None
-        if action == "cue":
+        if action in ("cue", "cueplay"):
             if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(cur.get("songs") or []):
                 return None, ("badindex", 0)
             idx = index
