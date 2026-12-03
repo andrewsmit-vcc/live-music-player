@@ -1,4 +1,4 @@
-<!-- version: 3.0.0 -->
+<!-- version: 3.1.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -380,7 +380,7 @@ input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
     gap: 1.5rem;
 }
 
-.show-main { display: flex; flex-direction: column; gap: 1.5rem; min-height: 0; overflow-y: auto; }
+.show-main { display: flex; flex-direction: column; gap: 1.5rem; min-height: 0; overflow: hidden; }
 
 /* Right column: remote panel (Rehearsal only) above the running order */
 .show-side { display: flex; flex-direction: column; gap: 1.5rem; min-height: 0; }
@@ -662,15 +662,68 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
     to   { opacity: 1; transform: translateY(0); }
 }
 
+/* ---------- Show / Rehearsal: Now + Next always fit the screen ----------
+   Sizes scale with the window height, so the current and next song never need
+   scrolling. Only an overlong note scrolls inside its own box; the countdown and
+   progress bar always stay visible. */
+.mode-live .content { padding: clamp(0.75rem, 2.5vh, 2rem) clamp(1rem, 3vw, 3rem); }
+.mode-live .show-grid, .mode-live .show-main, .mode-live .show-side { gap: clamp(0.75rem, 2vh, 1.5rem); }
+
+.now-panel { flex: 1 1 auto; min-height: 0; padding: clamp(1rem, 3vh, 2rem); gap: clamp(0.5rem, 1.8vh, 1.25rem); }
+.now-panel > * { flex-shrink: 0; }
+.now-title { font-size: clamp(1.2rem, min(4.2vh, 4.5vw), 2.25rem); }
+.now-panel .notes-box { flex: 0 1 auto; min-height: 3.2em; overflow-y: auto; font-size: clamp(0.95rem, 2.6vh, 1.3rem); }
+/* Fade the bottom edge when a long note doesn't fit, as a hint to scroll it */
+.now-panel .notes-box.overflowing { -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
+.big-remaining { font-size: clamp(2rem, min(8vh, 11vw), 4rem); }
+.big-elapsed { font-size: clamp(0.9rem, 2vh, 1.1rem); }
+
+.next-panel { flex: 0 1 auto; min-height: 0; padding: clamp(0.85rem, 2.4vh, 1.5rem); gap: clamp(0.4rem, 1.4vh, 1rem); overflow: hidden; }
+.next-panel > * { flex-shrink: 0; }
+.next-title { font-size: clamp(1rem, min(2.8vh, 4vw), 1.35rem); }
+.notes-text { display: block; }
+.next-panel .notes-box { font-size: clamp(0.85rem, 2vh, 1rem); }
+.next-panel .notes-text {           /* up to 2 whole lines, then "…" */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+@media (max-height: 660px) {
+    .next-panel .notes-text { -webkit-line-clamp: 1; }
+}
+
+/* Short screens (e.g. 1366x768 laptops) */
+@media (max-height: 820px) {
+    .now-file { display: none; }
+    .mode-live .transport { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+    .mode-live .t-btn { min-height: 70px; font-size: 1.05rem; gap: 0.4rem; }
+    .mode-live .t-btn svg { width: 22px; height: 22px; }
+    .remote-panel { padding: 0.85rem 1.25rem; gap: 0.5rem; }
+    .remote-code { font-size: 1.6rem; }
+}
+
 /* ---------- Narrower screens ---------- */
 
 @media (max-width: 1100px) {
-    .edit-grid, .show-grid { grid-template-columns: 1fr; }
-    #view-show.active { height: auto; }
-    .show-main { overflow: visible; }
-    #show-list { max-height: 50vh; }
+    .edit-grid { grid-template-columns: 1fr; }
+    .show-grid { grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr); }
     .content { padding: 1.5rem; }
     .transport { padding: 1rem 1.5rem; gap: 1rem; }
+}
+
+/* Very narrow: stack. Now + Next fill the first screen; the running order is below. */
+@media (max-width: 760px) {
+    .show-grid { grid-template-columns: minmax(0, 1fr); }
+    #view-show.active { height: auto; }
+    .show-main { height: var(--live-h, 75vh); }
+    #show-list { max-height: 60vh; }
+    .mode-live .transport-buttons { gap: 0.5rem; }
+    .mode-live .t-btn { font-size: 0.95rem; }
+}
+@media (max-width: 520px) {
+    .mode-live .t-btn .key { display: none; }       /* no keyboard on a phone-sized screen */
+    .mode-live .t-btn .t-label { flex-direction: column; gap: 0.25rem; font-size: 0.85rem; }
 }
     </style>
 </head>
@@ -1533,7 +1586,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
     function fillNotes(box, notes) {
         box.textContent = '';
         box.classList.toggle('empty', !notes);
-        box.append(el('span', { class: 'notes-label', text: 'Notes' }), notes || 'No notes');
+        box.append(el('span', { class: 'notes-label', text: 'Notes' }), el('span', { class: 'notes-text', text: notes || 'No notes' }));
     }
 
     function renderNowNext() {
@@ -1564,7 +1617,15 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
             $('next-meta').textContent = '';
             $('next-notes').classList.add('hidden');
         }
+        markNotesOverflow();
         updateTimes();
+    }
+
+    function markNotesOverflow() {
+        const nb = $('now-notes');
+        nb.classList.remove('overflowing');
+        nb.scrollTop = 0;
+        if (state.mode !== 'edit') nb.classList.toggle('overflowing', nb.scrollHeight > nb.clientHeight + 1);
     }
 
     function renderShowList() {
@@ -1883,6 +1944,15 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         if (state.mode === 'edit') renderEditList(); else renderShowList();
     }
 
+    // Height available inside the content area; used when Show/Rehearsal stack on narrow screens.
+    function sizeLiveArea() {
+        const c = $('content');
+        const cs = getComputedStyle(c);
+        const h = c.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+        document.documentElement.style.setProperty('--live-h', Math.max(240, h) + 'px');
+    }
+    window.addEventListener('resize', () => { sizeLiveArea(); markNotesOverflow(); });
+
     function renderAll() {
         document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === state.mode));
         document.body.classList.toggle('mode-live', state.mode !== 'edit');
@@ -1901,6 +1971,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
             renderNowNext();
         }
         renderRemotePanel();
+        sizeLiveArea();
         $('t-progress').classList.toggle('seekable', state.mode === 'edit');
         renderTransport();
         renderSaveStatus();
@@ -1913,6 +1984,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         state.mode = mode;
         // Only Rehearsal mode talks to the remote website; every other mode stops it.
         if (mode === 'rehearsal') startRemote(); else stopRemote();
+        if (mode !== 'edit') $('content').scrollTop = 0;    // live modes always start at the top
         renderAll();
         scrollCurrentIntoView();
     }
