@@ -1,4 +1,4 @@
-<!-- version: 3.5.1 -->
+<!-- version: 3.6.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -712,6 +712,20 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
 #now-panel.is-missing { --now-color: var(--danger);  --now-ring: rgba(239,68,68,0.12);  --now-edge: #fecaca; --now-bg: #fef2f2; }
 #now-panel .progress { background: rgba(15,23,42,0.06); }   /* track stays visible on any tint */
 #now-panel .micro-label { color: var(--now-color); }
+
+/* Clock at the top right of the current song */
+.now-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.now-clock { font-size: clamp(1rem, 2.6vh, 1.5rem); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-muted); white-space: nowrap; }
+
+/* The current song's notes, when it has some, are orange so they can't be missed */
+#now-notes:not(.empty) {
+    background: #ffedd5;
+    border: 1px solid #fdba74;
+    border-left: 6px solid #f97316;
+    color: #7c2d12;
+    font-weight: 500;
+}
+#now-notes:not(.empty) .notes-label { color: #c2410c; }
 .now-title { font-size: clamp(1.2rem, min(4.2vh, 4.5vw), 2.25rem); }
 .now-panel .notes-box { flex: 0 1 auto; min-height: 3.2em; overflow-y: auto; font-size: clamp(0.95rem, 2.6vh, 1.3rem); }
 /* Fade the bottom edge when a long note doesn't fit, as a hint to scroll it */
@@ -769,6 +783,8 @@ body.theme-dark .notes-box { background: #0f1b33; border-left-color: #3b82f6; co
 body.theme-dark .notes-box .notes-label { color: #60a5fa; }
 body.theme-dark .notes-box.empty { background: #0d1424; border-left-color: #334155; color: #64748b; }
 body.theme-dark .notes-box.empty .notes-label { color: #64748b; }
+body.theme-dark #now-notes:not(.empty) { background: #2a1407; border-color: #7c2d12; border-left-color: #f97316; color: #fed7aa; }
+body.theme-dark #now-notes:not(.empty) .notes-label { color: #fb923c; }
 
 body.theme-dark .status-pill.success { background: #053f30; color: #6ee7b7; }
 body.theme-dark .status-pill.danger  { background: #450a0a; color: #fca5a5; }
@@ -938,7 +954,10 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
                     <!-- Left: current song with Next up beneath it -->
                     <div class="show-main">
                     <div id="now-panel" class="glass-panel now-panel">
-                        <div class="micro-label">Now <span id="now-pill" class="status-pill info">Ready</span><span id="now-loop" class="status-pill neutral hidden" title="Repeats until stopped"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>Repeat</span></div>
+                        <div class="now-head">
+                            <div class="micro-label">Now <span id="now-pill" class="status-pill info">Ready</span><span id="now-loop" class="status-pill neutral hidden" title="Repeats until stopped"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>Repeat</span></div>
+                            <div id="now-clock" class="now-clock" title="Current time"></div>
+                        </div>
                         <div>
                             <div id="now-title" class="now-title"></div>
                             <div id="now-file" class="now-file mono muted"></div>
@@ -2153,6 +2172,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         document.body.classList.toggle('mode-live', state.mode !== 'edit');
         applyTheme();
         renderFullscreenButton();
+        renderClock();
         $('view-edit').classList.toggle('active', state.mode === 'edit');
         $('view-show').classList.toggle('active', state.mode !== 'edit');
 
@@ -2518,6 +2538,13 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         seen.textContent = 'Last contact ' + (secs < 2 ? 'just now' : secs + 's ago');
     }
     setInterval(renderRemoteSeen, 1000);
+
+    // Clock on the current-song panel (Show and Rehearsal)
+    function renderClock() {
+        if (state.mode === 'edit') return;
+        $('now-clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    }
+    setInterval(renderClock, 1000);
 
     function renderRemoteSettings() {
         const urlInput = $('remote-url');
