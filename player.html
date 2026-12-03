@@ -1,4 +1,4 @@
-<!-- version: 3.4.0 -->
+<!-- version: 3.5.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -391,9 +391,15 @@ input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
 .order-panel { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .order-panel .list-head { border-bottom: 1px solid var(--border-color); }
 .order-panel .list-hint { display: block; margin-top: 0.2rem; }
-#btn-exit-show, #btn-theme { display: none; }
-.mode-live #btn-exit-show, .mode-live #btn-theme { display: inline-flex; }
-.live-actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
+#btn-exit-show, #btn-theme, #btn-fullscreen { display: none; }
+.mode-live #btn-exit-show, .mode-live #btn-theme, .mode-live #btn-fullscreen { display: inline-flex; }
+.live-actions { display: flex; gap: 0.5rem; flex-shrink: 0; flex-wrap: wrap; }
+.order-panel .panel-title { flex-wrap: wrap; row-gap: 0.75rem; }
+/* On narrower screens Dark/Light and Full screen become icon-only (tooltips explain them) */
+@media (max-width: 1500px) {
+    .live-actions .btn-label { display: none; }
+    .live-actions #btn-theme, .live-actions #btn-fullscreen { padding-left: 0.55rem; padding-right: 0.55rem; }
+}
 #show-list { flex: 1; min-height: 0; overflow-y: auto; }
 
 .now-panel { padding: 2rem; display: flex; flex-direction: column; gap: 1.25rem; }
@@ -964,7 +970,8 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
                                     <span id="list-hint" class="list-hint muted small-text"></span>
                                 </div>
                                 <div class="live-actions">
-                                    <button id="btn-theme" class="btn small" type="button" title="Switch between a dark and a light screen"></button>
+                                    <button id="btn-theme" class="btn small" type="button"></button>
+                                    <button id="btn-fullscreen" class="btn small" type="button"></button>
                                     <button id="btn-exit-show" class="btn small" type="button" title="Go back to Edit mode and bring back the sidebar">
                                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
                                         <span id="btn-exit-label">Exit show</span>
@@ -1089,6 +1096,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
                 <li>A song marked <span class="status-pill danger">Missing</span> isn't in the player's folder, or has been renamed.</li>
                 <li>When a song ends, the next song is cued but doesn't start until you press Space.</li>
                 <li>Show and Rehearsal modes hide the sidebar. Click <strong>Exit show</strong> / <strong>Exit rehearsal</strong> at the top of the running order, then confirm, to go back to Edit mode. Music keeps playing when you switch modes.</li>
+                <li>In Show and Rehearsal modes, <strong>Full screen</strong> fills the whole monitor and hides Chrome's tabs and address bar. Click <strong>Exit full screen</strong> or press Esc to leave it.</li>
                 <li>In Show and Rehearsal modes, the <strong>Dark</strong> button next to Exit switches to a dark screen to cut glare in a dark venue. Click <strong>Light</strong> to switch back. The player remembers your choice; Edit mode always stays light.</li>
                 <li><strong>Rehearsal mode</strong> works like Show mode, and also lets you control the music from your phone. Set the remote website address in Edit mode, then open that website on your phone and enter the 6-digit pairing code. Show mode never contacts the website.</li>
                 <li>During rehearsal, keep the player's Chrome tab open and visible. Chrome slows down background tabs, which can delay commands from the phone.</li>
@@ -1123,6 +1131,8 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         repeat: '<polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path>',
         target: '<circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle>',
         x: '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>',
+        maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>',
+        minimize: '<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"></path>',
         moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>',
         sun: '<circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>'
     };
@@ -2096,7 +2106,9 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         document.body.classList.toggle('theme-dark', darkMode && state.mode !== 'edit');
         const b = $('btn-theme');
         b.textContent = '';
-        b.append(icon(darkMode ? 'sun' : 'moon', 16), darkMode ? 'Light' : 'Dark');
+        b.append(icon(darkMode ? 'sun' : 'moon', 16), el('span', { class: 'btn-label', text: darkMode ? 'Light' : 'Dark' }));
+        b.title = darkMode ? 'Switch to a light screen' : 'Switch to a dark screen (less glare)';
+        b.setAttribute('aria-label', darkMode ? 'Light screen' : 'Dark screen');
         b.setAttribute('aria-pressed', darkMode ? 'true' : 'false');
     }
 
@@ -2107,10 +2119,38 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         markNotesOverflow();
     }
 
+    // Full screen (hides Chrome's tabs and address bar). Esc also leaves full screen.
+    function renderFullscreenButton() {
+        const b = $('btn-fullscreen');
+        if (!document.fullscreenEnabled) { b.classList.add('hidden'); return; }
+        const on = !!document.fullscreenElement;
+        b.textContent = '';
+        b.append(icon(on ? 'minimize' : 'maximize', 16), el('span', { class: 'btn-label', text: on ? 'Exit full screen' : 'Full screen' }));
+        b.title = on ? 'Leave full screen (or press Esc)' : 'Fill the whole screen (press Esc to leave)';
+        b.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+
+    async function toggleFullscreen() {
+        try {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        } catch (e) {
+            showToast('Could not switch full screen', 'danger');
+        }
+    }
+
+    document.addEventListener('fullscreenchange', () => {
+        renderFullscreenButton();
+        sizeLiveArea();
+        markNotesOverflow();
+    });
+
     function renderAll() {
         document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === state.mode));
         document.body.classList.toggle('mode-live', state.mode !== 'edit');
         applyTheme();
+        renderFullscreenButton();
         $('view-edit').classList.toggle('active', state.mode === 'edit');
         $('view-show').classList.toggle('active', state.mode !== 'edit');
 
@@ -2763,6 +2803,8 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         $('btn-exit-show').addEventListener('click', confirmExitShow);
         $('btn-theme').addEventListener('click', toggleTheme);
         $('btn-theme').addEventListener('mousedown', e => e.preventDefault());   // keep keyboard focus on the page
+        $('btn-fullscreen').addEventListener('click', toggleFullscreen);
+        $('btn-fullscreen').addEventListener('mousedown', e => e.preventDefault());
         $('btn-new-code').addEventListener('click', confirmNewCode);
         $('remote-toggle').addEventListener('click', toggleRemoteDetails);
         $('remote-toggle').addEventListener('mousedown', e => e.preventDefault());   // keep keyboard focus on the page
