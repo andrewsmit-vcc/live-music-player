@@ -1,4 +1,4 @@
-<!-- version: 3.2.2 -->
+<!-- version: 3.2.3 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -689,14 +689,18 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
     --now-color: var(--accent);
     --now-ring: rgba(79,70,229,0.10);
     --now-edge: #c7d2fe;
+    --now-bg: #ffffff;                    /* ready / stopped: plain white */
+    background: var(--now-bg);
     border: 1px solid var(--now-edge);
     border-top: 5px solid var(--now-color);
     box-shadow: 0 0 0 4px var(--now-ring), 0 12px 24px -8px rgba(15,23,42,0.12);
-    transition: all 0.2s ease;
+    transition: all 0.3s ease;
 }
-#now-panel.is-playing { --now-color: var(--success); --now-ring: rgba(16,185,129,0.14); --now-edge: #a7f3d0; }
-#now-panel.is-paused  { --now-color: #f59e0b;        --now-ring: rgba(245,158,11,0.14); --now-edge: #fde68a; }
-#now-panel.is-missing { --now-color: var(--danger);  --now-ring: rgba(239,68,68,0.12);  --now-edge: #fecaca; }
+/* Background tints are very pale so text keeps full contrast */
+#now-panel.is-playing { --now-color: var(--success); --now-ring: rgba(16,185,129,0.14); --now-edge: #a7f3d0; --now-bg: #f0fdf4; }
+#now-panel.is-paused  { --now-color: #f59e0b;        --now-ring: rgba(245,158,11,0.14); --now-edge: #fde68a; --now-bg: #fffbeb; }
+#now-panel.is-missing { --now-color: var(--danger);  --now-ring: rgba(239,68,68,0.12);  --now-edge: #fecaca; --now-bg: #fef2f2; }
+#now-panel .progress { background: rgba(15,23,42,0.06); }   /* track stays visible on any tint */
 #now-panel .micro-label { color: var(--now-color); }
 .now-title { font-size: clamp(1.2rem, min(4.2vh, 4.5vw), 2.25rem); }
 .now-panel .notes-box { flex: 0 1 auto; min-height: 3.2em; overflow-y: auto; font-size: clamp(0.95rem, 2.6vh, 1.3rem); }
