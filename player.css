@@ -1,4 +1,4 @@
-/* version: 1.2.0 */
+/* version: 1.3.0 */
 /* Live Music Player — styles (clean modern white dashboard) */
 
 :root {
@@ -511,6 +511,26 @@ input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
 .t-btn.play.is-playing { background: var(--success); }
 .t-btn.play.is-playing:hover:not(:disabled) { background: #059669; }
 .t-btn.flash { box-shadow: 0 0 0 3px rgba(79,70,229,0.25); }
+
+/* Show mode: the song is already on screen, so the bar is just four large buttons */
+.mode-show .transport-now { display: none; }
+.mode-show .transport-buttons {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.6fr 1fr;
+    gap: 1rem;
+}
+.mode-show .t-btn {
+    min-height: 92px;
+    justify-content: center;
+    gap: 0.6rem;
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+.mode-show .t-btn.play { min-width: 0; }
+.mode-show .t-btn .t-label { gap: 0.6rem; }
+.mode-show .t-btn svg { width: 26px; height: 26px; }
+.mode-show .t-btn .key { font-size: 0.85rem; padding: 0.15rem 0.6rem; min-width: 2.2rem; }
 
 /* ---------- Empty / loading ---------- */
 

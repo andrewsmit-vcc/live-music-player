@@ -1,4 +1,4 @@
-// version: 1.2.0
+// version: 1.3.0
 // Live Music Player — runs offline from a local folder in Chrome.
 // Songs and their settings are loaded from playlist.js (window.PLAYLIST) in the same folder.
 'use strict';
@@ -897,6 +897,7 @@
 
     function renderAll() {
         document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === state.mode));
+        document.body.classList.toggle('mode-show', state.mode === 'show');
         $('view-edit').classList.toggle('active', state.mode === 'edit');
         $('view-show').classList.toggle('active', state.mode !== 'edit');
 
