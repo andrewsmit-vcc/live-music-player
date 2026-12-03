@@ -1,4 +1,4 @@
-<!-- version: 1.1.0 -->
+<!-- version: 1.2.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -393,23 +393,70 @@ p { line-height: 1.5; color: var(--text-muted); }
         if (document.visibilityState === 'visible' && view === 'remote') { refresh(); schedule(); }
     });
 
-    // ---------- rendering ----------
-    function current() {
-        if (!data) return null;
+    // ---------- status (with instant feedback) ----------
+    // Each status is { index, playState, elapsed, length, at } where `at` is the
+    // performance.now() moment that `elapsed` was true.
+    //
+    // When you tap a button the phone predicts the result straight away (pending),
+    // so a quick second tap does what you see on screen. The prediction is kept until
+    // the laptop reports it has carried out that command (ackSeq), then the real
+    // status takes over again. If the laptop never does, it expires.
+    let pending = null;               // { seq: number|null, st: status, expires: ms }
+
+    function serverStatus() {
         const st = data.status || {};
-        const songs = data.songs || [];
-        const idx = typeof st.index === 'number' ? st.index : -1;
-        return { st: st, songs: songs, idx: idx, song: songs[idx] || null };
+        return {
+            index: typeof st.index === 'number' ? st.index : -1,
+            playState: st.playState || 'stopped',
+            elapsed: Number(st.elapsed) || 0,
+            length: Number(st.length) || 0,
+            at: fetchedAt - (Number(data.statusAge) || 0) * 1000
+        };
     }
 
-    // Elapsed time now, extrapolated from the last report while playing.
+    function effectiveStatus() {
+        if (pending) {
+            const caughtUp = pending.seq !== null && Number(data.ackSeq) >= pending.seq;
+            if (caughtUp || performance.now() > pending.expires) pending = null;
+            else return pending.st;
+        }
+        return serverStatus();
+    }
+
+    function current() {
+        if (!data) return null;
+        const songs = data.songs || [];
+        const st = effectiveStatus();
+        return { st: st, songs: songs, idx: st.index, song: songs[st.index] || null };
+    }
+
+    // Elapsed time now, extrapolated while playing.
     function liveElapsed(c) {
-        const st = c.st;
-        let e = Number(st.elapsed) || 0;
-        const len = Number(st.length) || 0;
-        if (st.playState === 'playing') e += (Number(data.statusAge) || 0) + (performance.now() - fetchedAt) / 1000;
+        let e = c.st.elapsed;
+        const len = c.st.length;
+        if (c.st.playState === 'playing') e += (performance.now() - c.st.at) / 1000;
         if (len > 0) e = c.song && c.song.loop ? e % len : Math.min(e, len);
-        return { elapsed: e, length: len };
+        return { elapsed: Math.max(0, e), length: len };
+    }
+
+    // What the laptop will look like after `action` (mirrors the player's own rules).
+    function predict(action, index) {
+        const c = current();
+        if (!c) return null;
+        const now = performance.now();
+        const songs = c.songs;
+        const t = liveElapsed(c);
+        const make = (i, ps, el) => ({ index: i, playState: ps, elapsed: el, length: songs[i] ? Number(songs[i].length) || 0 : 0, at: now });
+        switch (action) {
+            case 'play': return make(c.idx, 'playing', c.st.playState === 'stopped' ? 0 : t.elapsed);
+            case 'pause': return c.st.playState === 'playing' ? make(c.idx, 'paused', t.elapsed) : null;
+            case 'restart': return make(c.idx, 'stopped', 0);
+            case 'next': return make(c.idx < songs.length - 1 ? c.idx + 1 : c.idx, 'stopped', 0);
+            case 'prev': return make(c.idx > 0 ? c.idx - 1 : c.idx, 'stopped', 0);
+            case 'cue': return make(index, 'stopped', 0);
+            case 'cueplay': return make(index, 'playing', 0);
+        }
+        return null;
     }
 
     function renderTime() {
@@ -506,21 +553,43 @@ p { line-height: 1.5; color: var(--text-muted); }
     // ---------- commands ----------
     const LABELS = { play: 'Play', pause: 'Pause', next: 'Next', prev: 'Previous', restart: 'To start', cue: 'Cue', cueplay: 'Play' };
 
-    async function send(action, index, button) {
+    // Commands go out strictly one after another, so the laptop gets them in tap order.
+    let sendChain = Promise.resolve();
+
+    function send(action, index, button) {
         if (button) {
             button.classList.add('sent');
             setTimeout(() => button.classList.remove('sent'), 300);
         }
+        // Show the expected result straight away.
+        let entry = null;
+        const predicted = predict(action, index);
+        if (predicted) {
+            const ttl = Math.max(30, ((data && data.pollSeconds) || 2) * 2 + 10) * 1000;
+            entry = { seq: null, st: predicted, expires: performance.now() + ttl };
+            pending = entry;
+            render();
+        }
+        sendChain = sendChain.then(() => deliver(action, index, entry)).catch(() => { /* reported in deliver */ });
+    }
+
+    function dropPrediction(entry) {
+        if (entry && pending === entry) { pending = null; render(); }
+    }
+
+    async function deliver(action, index, entry) {
         try {
             const body = { action: action };
             if (action === 'cue' || action === 'cueplay') body.index = index;
             const r = await api('api/remote/command', 'POST', body);
-            if (r.status === 401) { show('pair'); showToast('This phone needs to be paired again', 'danger'); return; }
-            if (!r.ok) { showToast((r.data && r.data.error) || 'Could not send', 'danger'); return; }
+            if (r.status === 401) { dropPrediction(entry); show('pair'); showToast('This phone needs to be paired again', 'danger'); return; }
+            if (!r.ok) { dropPrediction(entry); showToast((r.data && r.data.error) || 'Could not send', 'danger'); return; }
+            if (entry) entry.seq = Number(r.data.seq);
             showToast('Sent: ' + LABELS[action] + (index !== null && index !== undefined ? ' song ' + (index + 1) : ''), 'info');
             if (data && !data.connected) showToast('The laptop looks offline. It will act when it reconnects, if within about 30 seconds.', 'danger');
             setTimeout(refresh, Math.min(1500, (data && data.pollSeconds || 2) * 1000));
         } catch (e) {
+            dropPrediction(entry);
             showToast('No connection. Command not sent.', 'danger');
         }
     }
