@@ -1,4 +1,4 @@
-<!-- version: 1.2.0 -->
+<!-- version: 1.2.1 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -173,7 +173,6 @@ p { line-height: 1.5; color: var(--text-muted); }
 .song-num { min-width: 1.75rem; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .song-main { flex: 1; min-width: 0; }
 .song-title { font-weight: 600; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
-.song-notes { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-time { font-size: 0.85rem; color: #475569; font-variant-numeric: tabular-nums; }
 .song-actions { display: flex; gap: 0.5rem; margin-left: 0.25rem; }
 .song-actions .btn { min-width: 64px; min-height: 40px; }
@@ -524,7 +523,6 @@ p { line-height: 1.5; color: var(--text-muted); }
             title.append(el('span', '', song.title));
             if (song.loop) title.append(el('span', 'status-pill neutral', 'Repeat'));
             main.append(title);
-            if (song.notes) main.append(el('div', 'song-notes', song.notes.replace(/\s+/g, ' ')));
             li.append(el('span', 'song-num', String(i + 1)), main, el('span', 'song-time', fmt(song.length)));
             if (i === selected) {
                 const actions = el('div', 'song-actions');
