@@ -1,4 +1,4 @@
-# version: 1.0.0
+# version: 1.2.0
 """Live Music Player - rehearsal remote control.
 
 A single HTTP Cloud Run function (entry point: ``remote``) backed by Firestore.
@@ -55,7 +55,7 @@ PAIR_MAX_FAILS = 10                      # wrong codes allowed per window...
 PAIR_WINDOW = 10 * 60                    # ...of 10 minutes
 STATUS_HEARTBEAT = 5                     # seconds between status writes when nothing changes
 KEEP_COMMANDS = 50
-ACTIONS = {"play", "pause", "next", "prev", "back", "restart", "cue"}
+ACTIONS = {"play", "pause", "next", "prev", "back", "restart", "cue", "cueplay"}   # cueplay = cue a song and play it
 PLAY_STATES = {"stopped", "playing", "paused"}
 
 SECURITY_HEADERS = {
@@ -297,6 +297,7 @@ def player_register(request):
             "statusAt": now,
             "commands": [],
             "cmdSeq": seq,
+            "ackSeq": seq,                # last command the laptop has carried out
             "pairFails": int(cur.get("pairFails", 0)),
             "pairWindowStart": float(cur.get("pairWindowStart", 0)),
         }
@@ -331,8 +332,11 @@ def player_poll(request):
     since = now - float(doc.get("statusAt", 0))
     expected = float(old.get("elapsed", 0)) + (since if old.get("playState") == "playing" else 0)
     changed = (old.get("index"), old.get("playState")) != (status["index"], status["playState"])
-    if changed or since >= STATUS_HEARTBEAT or abs(expected - status["elapsed"]) > 1.5:
-        _update(SESSION_DOC, {"status": status, "statusAt": now, "playerSeenAt": now})
+    acked = int(doc.get("ackSeq", 0)) != ack
+    if changed or acked or since >= STATUS_HEARTBEAT or abs(expected - status["elapsed"]) > 1.5:
+        # ackSeq is stored with the status it produced, so the phone knows when
+        # the laptop has caught up with its commands.
+        _update(SESSION_DOC, {"status": status, "statusAt": now, "playerSeenAt": now, "ackSeq": ack})
 
     ttl = max(30.0, _num(doc.get("pollSeconds"), 1, 60, 2) * 2 + 10)
     commands = [
@@ -410,6 +414,7 @@ def remote_state(request):
         "playerAge": max(0.0, now - float(doc.get("playerSeenAt", 0))),
         "connected": _connected(doc, now),
         "pollSeconds": int(_num(doc.get("pollSeconds"), 1, 60, 2)),
+        "ackSeq": int(doc.get("ackSeq", 0)),
         "csrf": _csrf_for(phone),
     })
 
@@ -438,7 +443,7 @@ def remote_command(request):
         if not cur or int(cur.get("epoch", -1)) != phone["e"]:
             return None, ("unpaired", 0)
         idx = None
-        if action == "cue":
+        if action in ("cue", "cueplay"):
             if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(cur.get("songs") or []):
                 return None, ("badindex", 0)
             idx = index
