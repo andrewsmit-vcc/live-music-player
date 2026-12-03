@@ -1,0 +1,4 @@
+# version: 1.0.0
+# Rehearsal remote (main.py) - Cloud Run functions, Python 3.12+
+functions-framework==3.*
+google-cloud-firestore==2.*
