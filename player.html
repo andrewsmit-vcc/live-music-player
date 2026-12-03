@@ -1,4 +1,4 @@
-<!-- version: 3.2.0 -->
+<!-- version: 3.2.1 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -397,6 +397,17 @@ input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
 /* Rehearsal remote */
 .remote-panel { padding: 1.25rem 1.5rem; display: flex; flex-direction: column; gap: 0.75rem; flex-shrink: 0; }
 .remote-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.remote-toggle {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    width: 100%; padding: 0; border: none; background: none;
+    text-align: left; cursor: pointer; user-select: none;
+}
+.remote-toggle .micro-label { margin: 0; }
+.remote-toggle-end { display: flex; align-items: center; gap: 0.6rem; color: var(--text-muted); }
+.remote-toggle:hover .chev { color: var(--accent); }
+.remote-toggle .chev { transition: all 0.2s ease; }
+.remote-panel.open .chev { transform: rotate(90deg); }
+.remote-details { display: flex; flex-direction: column; gap: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color); }
 .remote-code { font-family: var(--font-mono); font-size: 2rem; font-weight: 700; letter-spacing: 0.12em; line-height: 1.1; }
 .remote-host { text-align: right; word-break: break-all; }
 .remote-msg { color: #334155; line-height: 1.45; }
@@ -868,18 +879,24 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                     <!-- Right: phone remote status (Rehearsal only) and the full running order -->
                     <div class="show-side">
                     <div id="remote-panel" class="glass-panel remote-panel hidden">
-                        <div class="remote-row">
-                            <div class="micro-label">Phone remote <span id="remote-pill" class="status-pill neutral">Off</span></div>
-                            <span id="remote-seen" class="muted small-text"></span>
-                        </div>
-                        <div class="remote-row">
-                            <div>
-                                <div class="label-like">Pairing code</div>
-                                <div id="remote-code" class="remote-code"></div>
+                        <!-- Header is always visible; click it to show the pairing details -->
+                        <button id="remote-toggle" class="remote-toggle" type="button" aria-expanded="false" aria-controls="remote-details" title="Show or hide the pairing code">
+                            <span class="micro-label">Phone remote <span id="remote-pill" class="status-pill neutral">Off</span></span>
+                            <span class="remote-toggle-end">
+                                <span id="remote-seen" class="muted small-text"></span>
+                                <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                            </span>
+                        </button>
+                        <div id="remote-details" class="remote-details hidden">
+                            <div class="remote-row">
+                                <div>
+                                    <div class="label-like">Pairing code</div>
+                                    <div id="remote-code" class="remote-code"></div>
+                                </div>
+                                <div id="remote-host" class="remote-host muted small-text mono"></div>
                             </div>
-                            <div id="remote-host" class="remote-host muted small-text mono"></div>
+                            <div id="remote-msg" class="remote-msg small-text"></div>
                         </div>
-                        <div id="remote-msg" class="remote-msg small-text"></div>
                     </div>
                     <div class="glass-panel order-panel">
                         <div class="panel-pad list-head">
@@ -2275,11 +2292,24 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         try { return new URL(state.remote.url).host; } catch (e) { return ''; }
     }
 
+    // Pairing details are collapsed by default to save space; the choice is remembered on this computer.
+    let remoteOpen = false;
+    try { remoteOpen = localStorage.getItem('lmp.remoteOpen') === '1'; } catch (e) { /* storage unavailable */ }
+
+    function toggleRemoteDetails() {
+        remoteOpen = !remoteOpen;
+        try { localStorage.setItem('lmp.remoteOpen', remoteOpen ? '1' : '0'); } catch (e) { /* not remembered */ }
+        renderRemotePanel();
+    }
+
     function renderRemotePanel() {
         const panel = $('remote-panel');
         const on = state.mode === 'rehearsal';
         panel.classList.toggle('hidden', !on);
         if (!on) return;
+        panel.classList.toggle('open', remoteOpen);
+        $('remote-details').classList.toggle('hidden', !remoteOpen);
+        $('remote-toggle').setAttribute('aria-expanded', remoteOpen ? 'true' : 'false');
         const configured = !!state.remote.url;
         const pill = $('remote-pill');
         const look = !configured ? ['Not set up', 'neutral']
@@ -2594,6 +2624,8 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         $('btn-help').addEventListener('click', () => openModal('help-modal'));
         $('btn-exit-show').addEventListener('click', confirmExitShow);
         $('btn-new-code').addEventListener('click', confirmNewCode);
+        $('remote-toggle').addEventListener('click', toggleRemoteDetails);
+        $('remote-toggle').addEventListener('mousedown', e => e.preventDefault());   // keep keyboard focus on the page
 
         $('remote-url').addEventListener('input', (e) => e.target.classList.remove('invalid'));
         $('remote-url').addEventListener('change', (e) => {
