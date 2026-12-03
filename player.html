@@ -1,10 +1,10 @@
-<!-- version: 2.2.0 -->
+<!-- version: 3.1.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
     <title>Live Music Player</title>
     <style>
 /* Live Music Player — styles (clean modern white dashboard) */
@@ -380,16 +380,35 @@ input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
     gap: 1.5rem;
 }
 
-.show-main { display: flex; flex-direction: column; gap: 1.5rem; min-height: 0; overflow-y: auto; }
+.show-main { display: flex; flex-direction: column; gap: 1.5rem; min-height: 0; overflow: hidden; }
 
-.order-panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+/* Right column: remote panel (Rehearsal only) above the running order */
+.show-side { display: flex; flex-direction: column; gap: 1.5rem; min-height: 0; }
+
+.order-panel { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .order-panel .list-head { border-bottom: 1px solid var(--border-color); }
 .order-panel .list-hint { display: block; margin-top: 0.2rem; }
 #btn-exit-show { display: none; }
-.mode-show #btn-exit-show { display: inline-flex; }
+.mode-live #btn-exit-show { display: inline-flex; }
 #show-list { flex: 1; min-height: 0; overflow-y: auto; }
 
 .now-panel { padding: 2rem; display: flex; flex-direction: column; gap: 1.25rem; }
+
+/* Rehearsal remote */
+.remote-panel { padding: 1.25rem 1.5rem; display: flex; flex-direction: column; gap: 0.75rem; flex-shrink: 0; }
+.remote-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.remote-code { font-family: var(--font-mono); font-size: 2rem; font-weight: 700; letter-spacing: 0.12em; line-height: 1.1; }
+.remote-host { text-align: right; word-break: break-all; }
+.remote-msg { color: #334155; line-height: 1.45; }
+.remote-msg.danger { color: #b91c1c; }
+.label-like { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.2rem; }
+
+.edit-main { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
+.settings-panel { padding: 1.5rem; }
+.settings-panel > p { font-size: 0.85rem; margin-bottom: 1.25rem; }
+.form-row.wide-first { grid-template-columns: 2fr 1fr; }
+.code-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; }
+.settings-panel small { display: block; color: var(--text-muted); font-size: 0.8rem; margin-top: 0.6rem; line-height: 1.4; }
 .next-panel { padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; }
 
 .micro-label {
@@ -524,25 +543,25 @@ input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
 .t-btn.flash { box-shadow: 0 0 0 3px rgba(79,70,229,0.25); }
 
 /* Show mode: the song is already on screen, so the bar is just four large buttons */
-.mode-show .sidebar { display: none; }
-.mode-show .transport-now { display: none; }
-.mode-show .transport-buttons {
+.mode-live .sidebar { display: none; }
+.mode-live .transport-now { display: none; }
+.mode-live .transport-buttons {
     flex: 1;
     display: grid;
     grid-template-columns: 1fr 1fr 1.6fr 1fr;
     gap: 1rem;
 }
-.mode-show .t-btn {
+.mode-live .t-btn {
     min-height: 92px;
     justify-content: center;
     gap: 0.6rem;
     font-size: 1.15rem;
     font-weight: 600;
 }
-.mode-show .t-btn.play { min-width: 0; }
-.mode-show .t-btn .t-label { gap: 0.6rem; }
-.mode-show .t-btn svg { width: 26px; height: 26px; }
-.mode-show .t-btn .key { font-size: 0.85rem; padding: 0.15rem 0.6rem; min-width: 2.2rem; }
+.mode-live .t-btn.play { min-width: 0; }
+.mode-live .t-btn .t-label { gap: 0.6rem; }
+.mode-live .t-btn svg { width: 26px; height: 26px; }
+.mode-live .t-btn .key { font-size: 0.85rem; padding: 0.15rem 0.6rem; min-width: 2.2rem; }
 
 /* ---------- Empty / loading ---------- */
 
@@ -643,15 +662,68 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
     to   { opacity: 1; transform: translateY(0); }
 }
 
+/* ---------- Show / Rehearsal: Now + Next always fit the screen ----------
+   Sizes scale with the window height, so the current and next song never need
+   scrolling. Only an overlong note scrolls inside its own box; the countdown and
+   progress bar always stay visible. */
+.mode-live .content { padding: clamp(0.75rem, 2.5vh, 2rem) clamp(1rem, 3vw, 3rem); }
+.mode-live .show-grid, .mode-live .show-main, .mode-live .show-side { gap: clamp(0.75rem, 2vh, 1.5rem); }
+
+.now-panel { flex: 1 1 auto; min-height: 0; padding: clamp(1rem, 3vh, 2rem); gap: clamp(0.5rem, 1.8vh, 1.25rem); }
+.now-panel > * { flex-shrink: 0; }
+.now-title { font-size: clamp(1.2rem, min(4.2vh, 4.5vw), 2.25rem); }
+.now-panel .notes-box { flex: 0 1 auto; min-height: 3.2em; overflow-y: auto; font-size: clamp(0.95rem, 2.6vh, 1.3rem); }
+/* Fade the bottom edge when a long note doesn't fit, as a hint to scroll it */
+.now-panel .notes-box.overflowing { -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
+.big-remaining { font-size: clamp(2rem, min(8vh, 11vw), 4rem); }
+.big-elapsed { font-size: clamp(0.9rem, 2vh, 1.1rem); }
+
+.next-panel { flex: 0 1 auto; min-height: 0; padding: clamp(0.85rem, 2.4vh, 1.5rem); gap: clamp(0.4rem, 1.4vh, 1rem); overflow: hidden; }
+.next-panel > * { flex-shrink: 0; }
+.next-title { font-size: clamp(1rem, min(2.8vh, 4vw), 1.35rem); }
+.notes-text { display: block; }
+.next-panel .notes-box { font-size: clamp(0.85rem, 2vh, 1rem); }
+.next-panel .notes-text {           /* up to 2 whole lines, then "…" */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+@media (max-height: 660px) {
+    .next-panel .notes-text { -webkit-line-clamp: 1; }
+}
+
+/* Short screens (e.g. 1366x768 laptops) */
+@media (max-height: 820px) {
+    .now-file { display: none; }
+    .mode-live .transport { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+    .mode-live .t-btn { min-height: 70px; font-size: 1.05rem; gap: 0.4rem; }
+    .mode-live .t-btn svg { width: 22px; height: 22px; }
+    .remote-panel { padding: 0.85rem 1.25rem; gap: 0.5rem; }
+    .remote-code { font-size: 1.6rem; }
+}
+
 /* ---------- Narrower screens ---------- */
 
 @media (max-width: 1100px) {
-    .edit-grid, .show-grid { grid-template-columns: 1fr; }
-    #view-show.active { height: auto; }
-    .show-main { overflow: visible; }
-    #show-list { max-height: 50vh; }
+    .edit-grid { grid-template-columns: 1fr; }
+    .show-grid { grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr); }
     .content { padding: 1.5rem; }
     .transport { padding: 1rem 1.5rem; gap: 1rem; }
+}
+
+/* Very narrow: stack. Now + Next fill the first screen; the running order is below. */
+@media (max-width: 760px) {
+    .show-grid { grid-template-columns: minmax(0, 1fr); }
+    #view-show.active { height: auto; }
+    .show-main { height: var(--live-h, 75vh); }
+    #show-list { max-height: 60vh; }
+    .mode-live .transport-buttons { gap: 0.5rem; }
+    .mode-live .t-btn { font-size: 0.95rem; }
+}
+@media (max-width: 520px) {
+    .mode-live .t-btn .key { display: none; }       /* no keyboard on a phone-sized screen */
+    .mode-live .t-btn .t-label { flex-direction: column; gap: 0.25rem; font-size: 0.85rem; }
 }
     </style>
 </head>
@@ -728,6 +800,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                 </div>
 
                 <div class="edit-grid">
+                    <div class="edit-main">
                     <div class="glass-panel">
                         <div class="show-name-row">
                             <label for="show-name">Show name</label>
@@ -735,27 +808,37 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                         </div>
                         <ul id="edit-list" class="cue-list"></ul>
                     </div>
+
+                    <!-- Rehearsal remote settings (saved in playlist.js) -->
+                    <div class="glass-panel settings-panel">
+                        <div class="panel-title"><h3>Rehearsal remote</h3></div>
+                        <p>In Rehearsal mode the player checks this website for commands from your phone. Show mode never contacts it.</p>
+                        <div class="form-row wide-first">
+                            <div class="form-group">
+                                <label for="remote-url">Website address</label>
+                                <input id="remote-url" class="input" type="url" maxlength="300" placeholder="https://your-remote.a.run.app" autocomplete="off" spellcheck="false">
+                            </div>
+                            <div class="form-group">
+                                <label for="remote-poll">Check every (seconds)</label>
+                                <input id="remote-poll" class="input" type="number" min="1" max="60" step="1">
+                            </div>
+                        </div>
+                        <div class="code-row">
+                            <div>
+                                <div class="label-like">Pairing code</div>
+                                <div id="edit-code" class="remote-code"></div>
+                            </div>
+                            <button id="btn-new-code" class="btn small" type="button">New code</button>
+                        </div>
+                        <small>Enter this code on your phone to pair it. It stays the same until you click New code, which also unpairs any paired phones. Save the playlist to keep these settings.</small>
+                    </div>
+                    </div>
                     <div id="detail-panel" class="glass-panel detail-panel"></div>
                 </div>
             </section>
 
             <!-- ----- Show & Rehearsal modes (shared layout) ----- -->
             <section class="view" id="view-show">
-                <div class="view-header" id="show-header">
-                    <div>
-                        <h1 id="show-heading">Show</h1>
-                        <p id="show-subheading"></p>
-                    </div>
-                    <div class="header-actions">
-                        <span id="show-lock" class="status-pill neutral">Editing locked</span>
-                    </div>
-                </div>
-
-                <div id="rehearsal-note" class="info-box">
-                    <span class="info-label">Rehearsal mode</span>
-                    Rehearsal features are still to be defined. For now this works like Show mode, but you can click any song to cue it and click the progress bar to jump within a song.
-                </div>
-
                 <div class="show-grid">
                     <!-- Left: current song with Next up beneath it -->
                     <div class="show-main">
@@ -782,7 +865,22 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                     </div>
                     </div>
 
-                    <!-- Right: full running order -->
+                    <!-- Right: phone remote status (Rehearsal only) and the full running order -->
+                    <div class="show-side">
+                    <div id="remote-panel" class="glass-panel remote-panel hidden">
+                        <div class="remote-row">
+                            <div class="micro-label">Phone remote <span id="remote-pill" class="status-pill neutral">Off</span></div>
+                            <span id="remote-seen" class="muted small-text"></span>
+                        </div>
+                        <div class="remote-row">
+                            <div>
+                                <div class="label-like">Pairing code</div>
+                                <div id="remote-code" class="remote-code"></div>
+                            </div>
+                            <div id="remote-host" class="remote-host muted small-text mono"></div>
+                        </div>
+                        <div id="remote-msg" class="remote-msg small-text"></div>
+                    </div>
                     <div class="glass-panel order-panel">
                         <div class="panel-pad list-head">
                             <div class="panel-title flush">
@@ -790,13 +888,14 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                                     <h3>Running order</h3>
                                     <span id="list-hint" class="list-hint muted small-text"></span>
                                 </div>
-                                <button id="btn-exit-show" class="btn small" type="button" title="Leave Show mode and bring back the sidebar">
+                                <button id="btn-exit-show" class="btn small" type="button" title="Go back to Edit mode and bring back the sidebar">
                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
-                                    Exit show
+                                    <span id="btn-exit-label">Exit show</span>
                                 </button>
                             </div>
                         </div>
                         <ul id="show-list" class="cue-list"></ul>
+                    </div>
                     </div>
                 </div>
             </section>
@@ -891,7 +990,9 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                 <li><strong>Download</strong> saves a copy of playlist.js to your Downloads folder. Move it into the player folder to use it.</li>
                 <li>A song marked <span class="status-pill danger">Missing</span> isn't in the player's folder, or has been renamed.</li>
                 <li>When a song ends, the next song is cued but doesn't start until you press Space.</li>
-                <li>Show mode hides the sidebar. Click <strong>Exit show</strong> at the top of the running order, then confirm, to bring it back. Music keeps playing when you switch modes.</li>
+                <li>Show and Rehearsal modes hide the sidebar. Click <strong>Exit show</strong> / <strong>Exit rehearsal</strong> at the top of the running order, then confirm, to go back to Edit mode. Music keeps playing when you switch modes.</li>
+                <li><strong>Rehearsal mode</strong> works like Show mode, and also lets you control the music from your phone. Set the remote website address in Edit mode, then open that website on your phone and enter the 6-digit pairing code. Show mode never contacts the website.</li>
+                <li>During rehearsal, keep the player's Chrome tab open and visible. Chrome slows down background tabs, which can delay commands from the phone.</li>
                 <li>A song with <strong>Repeat until stopped</strong> turned on loops from its start point to its stop point until you press Space (pause), &larr; (back to start) or &rarr; (next song).</li>
             </ul>
         </div>
@@ -1044,7 +1145,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         currentId: null,     // the cue loaded in the player
         selectedId: null,    // the cue open in the Edit detail panel
         mode: 'edit',
-        returnMode: 'edit',  // where "Exit show" goes back to
+        remote: { url: '', pollSeconds: 2, code: '' },   // Rehearsal phone remote (saved in playlist.js)
         playState: 'stopped',  // stopped | playing | paused
         dirty: false,
         durations: {},       // file -> seconds
@@ -1085,8 +1186,38 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
             if (cue) state.cues.push(cue); else skipped++;
         }
         if (skipped) showToast(skipped + ' invalid entr' + (skipped === 1 ? 'y was' : 'ies were') + ' skipped in playlist.js', 'danger');
+        const r = data.remote && typeof data.remote === 'object' ? data.remote : {};
+        state.remote.url = normaliseRemoteUrl(r.url) || '';
+        state.remote.pollSeconds = clampPoll(r.pollSeconds);
+        state.remote.code = typeof r.code === 'string' && /^\d{6}$/.test(r.code) ? r.code : '';
         return true;
     }
+
+    // Remote website address: https only (http allowed for localhost testing), no query or credentials.
+    // Returns '' for empty, null for invalid.
+    function normaliseRemoteUrl(text) {
+        const t = String(text || '').trim();
+        if (!t) return '';
+        let u;
+        try { u = new URL(t); } catch (e) { return null; }
+        const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+        if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) return null;
+        if (u.username || u.password || u.search || u.hash) return null;
+        return (u.origin + u.pathname).replace(/\/+$/, '');
+    }
+
+    function clampPoll(v) {
+        const n = Math.round(Number(v));
+        return isFinite(n) && n >= 1 ? Math.min(60, n) : 2;
+    }
+
+    function newPairingCode() {
+        const a = new Uint32Array(1);
+        do { crypto.getRandomValues(a); } while (a[0] >= 4294000000);   // avoid modulo bias
+        return String(a[0] % 1000000).padStart(6, '0');
+    }
+
+    function fmtCode(code) { return code ? code.slice(0, 3) + ' ' + code.slice(3) : '—'; }
 
     function indexOfId(id) { return state.cues.findIndex(c => c.id === id); }
     function currentIndex() { return indexOfId(state.currentId); }
@@ -1455,7 +1586,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
     function fillNotes(box, notes) {
         box.textContent = '';
         box.classList.toggle('empty', !notes);
-        box.append(el('span', { class: 'notes-label', text: 'Notes' }), notes || 'No notes');
+        box.append(el('span', { class: 'notes-label', text: 'Notes' }), el('span', { class: 'notes-text', text: notes || 'No notes' }));
     }
 
     function renderNowNext() {
@@ -1486,14 +1617,21 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
             $('next-meta').textContent = '';
             $('next-notes').classList.add('hidden');
         }
+        markNotesOverflow();
         updateTimes();
+    }
+
+    function markNotesOverflow() {
+        const nb = $('now-notes');
+        nb.classList.remove('overflowing');
+        nb.scrollTop = 0;
+        if (state.mode !== 'edit') nb.classList.toggle('overflowing', nb.scrollHeight > nb.clientHeight + 1);
     }
 
     function renderShowList() {
         const list = $('show-list');
         list.textContent = '';
-        const rehearsal = state.mode === 'rehearsal';
-        $('list-hint').textContent = rehearsal ? 'Click a song to cue it' : 'Double-click a song to cue it';
+        $('list-hint').textContent = 'Double-click a song to cue it';
         const ci = currentIndex();
 
         if (!state.cues.length) {
@@ -1517,7 +1655,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                 ]),
                 el('span', { class: 'cue-time', text: fmt(segmentLength(cue)) })
             ]);
-            row.addEventListener(rehearsal ? 'click' : 'dblclick', () => {
+            row.addEventListener('dblclick', () => {
                 if (cue.id !== state.currentId || state.playState !== 'stopped') setCurrent(cue.id);
             });
             list.append(row);
@@ -1806,9 +1944,18 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         if (state.mode === 'edit') renderEditList(); else renderShowList();
     }
 
+    // Height available inside the content area; used when Show/Rehearsal stack on narrow screens.
+    function sizeLiveArea() {
+        const c = $('content');
+        const cs = getComputedStyle(c);
+        const h = c.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+        document.documentElement.style.setProperty('--live-h', Math.max(240, h) + 'px');
+    }
+    window.addEventListener('resize', () => { sizeLiveArea(); markNotesOverflow(); });
+
     function renderAll() {
         document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === state.mode));
-        document.body.classList.toggle('mode-show', state.mode === 'show');
+        document.body.classList.toggle('mode-live', state.mode !== 'edit');
         $('view-edit').classList.toggle('active', state.mode === 'edit');
         $('view-show').classList.toggle('active', state.mode !== 'edit');
 
@@ -1816,18 +1963,16 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
             $('show-name').value = state.showName;
             renderEditList();
             renderDetail();
+            renderRemoteSettings();
         } else {
-            const rehearsal = state.mode === 'rehearsal';
-            // Show mode drops the page title and show name to give the cues the whole screen.
-            $('show-header').classList.toggle('hidden', !rehearsal);
-            $('show-heading').textContent = rehearsal ? 'Rehearsal' : 'Show';
-            $('show-subheading').textContent = state.showName || (rehearsal ? 'Practise and jump around freely.' : 'Ready to run the show.');
-            $('rehearsal-note').classList.toggle('hidden', !rehearsal);
-            $('big-progress').classList.toggle('seekable', rehearsal);
+            // Show and Rehearsal share one full-screen layout; Rehearsal adds the phone remote panel.
+            $('btn-exit-label').textContent = state.mode === 'rehearsal' ? 'Exit rehearsal' : 'Exit show';
             renderShowList();
             renderNowNext();
         }
-        $('t-progress').classList.toggle('seekable', state.mode !== 'show');
+        renderRemotePanel();
+        sizeLiveArea();
+        $('t-progress').classList.toggle('seekable', state.mode === 'edit');
         renderTransport();
         renderSaveStatus();
         updateTimes();
@@ -1835,9 +1980,11 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
 
     function setMode(mode) {
         if (mode === state.mode) return;
-        if (mode === 'show') state.returnMode = state.mode;
         if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
         state.mode = mode;
+        // Only Rehearsal mode talks to the remote website; every other mode stops it.
+        if (mode === 'rehearsal') startRemote(); else stopRemote();
+        if (mode !== 'edit') $('content').scrollTop = 0;    // live modes always start at the top
         renderAll();
         scrollCurrentIntoView();
     }
@@ -1943,14 +2090,226 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         }, () => removeCue(id));
     }
 
-    // Guard against an accidental click on "Exit show" during a performance.
+    // Guard against an accidental click on "Exit show" / "Exit rehearsal" during a performance.
     function confirmExitShow() {
+        const rehearsal = state.mode === 'rehearsal';
         askConfirm({
-            title: 'Exit Show mode?',
-            text: 'The sidebar and editing will come back. Any song that is playing keeps playing.',
-            okLabel: 'Exit show',
+            title: rehearsal ? 'Exit Rehearsal mode?' : 'Exit Show mode?',
+            text: rehearsal
+                ? 'Edit mode and the sidebar will come back, and the phone remote stops working until you return to Rehearsal mode. Any song that is playing keeps playing.'
+                : 'Edit mode and the sidebar will come back. Any song that is playing keeps playing.',
+            okLabel: rehearsal ? 'Exit rehearsal' : 'Exit show',
             focusCancel: true
-        }, () => setMode(state.returnMode === 'rehearsal' ? 'rehearsal' : 'edit'));
+        }, () => setMode('edit'));
+    }
+
+    function confirmNewCode() {
+        askConfirm({
+            title: 'Make a new pairing code?',
+            text: 'Phones paired with the current code will be unpaired and need the new code. Save the playlist afterwards to keep it.',
+            okLabel: 'New code'
+        }, () => {
+            state.remote.code = newPairingCode();
+            markDirty();
+            renderRemoteSettings();
+            showToast('New pairing code ' + fmtCode(state.remote.code) + ' — save the playlist to keep it', 'info');
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Rehearsal phone remote — polls the remote website for commands.
+    // Runs ONLY in Rehearsal mode; Show and Edit modes never contact the website.
+    // ------------------------------------------------------------------
+    const remote = {
+        gen: 0,             // bumped on every start/stop so stale loops and replies are ignored
+        timer: null,
+        abort: null,
+        token: '',          // per-session player token from the website
+        lastSeq: 0,         // last command number carried out
+        conn: 'off',        // off | connecting | connected | offline
+        msg: '',
+        lastOk: 0
+    };
+
+    function startRemote() {
+        stopRemote();
+        if (state.mode !== 'rehearsal' || !state.remote.url) return;
+        if (!state.remote.code) state.remote.code = newPairingCode();
+        const gen = remote.gen;
+        setRemoteConn('connecting', '');
+        remoteTick(gen);
+    }
+
+    function stopRemote() {
+        remote.gen++;
+        clearTimeout(remote.timer);
+        remote.timer = null;
+        if (remote.abort) { remote.abort.abort(); remote.abort = null; }
+        remote.token = '';
+        remote.lastSeq = 0;
+        remote.lastOk = 0;
+        setRemoteConn('off', '');
+    }
+
+    async function remoteTick(gen) {
+        if (gen !== remote.gen || state.mode !== 'rehearsal') return;   // never poll outside Rehearsal mode
+        const result = remote.token ? await remotePoll(gen) : await remoteRegister(gen);
+        if (gen !== remote.gen || state.mode !== 'rehearsal') return;
+        clearTimeout(remote.timer);
+        remote.timer = setTimeout(() => remoteTick(gen), result === 'soon' ? 300 : state.remote.pollSeconds * 1000);
+    }
+
+    async function remoteFetch(path, body, token) {
+        const ctrl = new AbortController();
+        remote.abort = ctrl;
+        const timeout = setTimeout(() => ctrl.abort(), 8000);
+        try {
+            const headers = { 'Content-Type': 'application/json' };
+            if (token) headers.Authorization = 'Bearer ' + token;
+            const res = await fetch(state.remote.url + path, {
+                method: 'POST', headers: headers, body: JSON.stringify(body),
+                cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: ctrl.signal
+            });
+            let data = {};
+            try { data = await res.json(); } catch (e) { /* no JSON body */ }
+            return { status: res.status, data: data || {} };
+        } finally {
+            clearTimeout(timeout);
+            if (remote.abort === ctrl) remote.abort = null;
+        }
+    }
+
+    async function remoteRegister(gen) {
+        try {
+            const r = await remoteFetch('/api/player/register', {
+                code: state.remote.code,
+                showName: state.showName,
+                pollSeconds: state.remote.pollSeconds,
+                songs: state.cues.map(c => ({ title: c.title, notes: c.notes, length: round1(segmentLength(c)), loop: c.loop }))
+            });
+            if (gen !== remote.gen) return;
+            if (r.status === 200 && typeof r.data.playerToken === 'string') {
+                remote.token = r.data.playerToken;
+                remote.lastSeq = Number(r.data.lastSeq) || 0;   // ignore anything queued before this session
+                remoteOk();
+                return 'soon';                                  // report status straight away
+            }
+            remoteFail(r.data.error);
+        } catch (e) {
+            if (gen === remote.gen) remoteFail();
+        }
+    }
+
+    function remoteStatus() {
+        const cue = currentCue();
+        const len = cue ? segmentLength(cue) : 0;
+        const pos = cue && loadedId === cue.id && audio.readyState > 0 ? audio.currentTime - cue.start : 0;
+        return { index: currentIndex(), playState: state.playState, elapsed: round1(clamp(pos, 0, len)), length: round1(len) };
+    }
+
+    async function remotePoll(gen) {
+        try {
+            const r = await remoteFetch('/api/player/poll', { ack: remote.lastSeq, status: remoteStatus() }, remote.token);
+            if (gen !== remote.gen) return;
+            if (r.status === 401) {          // the website started a new session — register again
+                remote.token = '';
+                remoteFail('The website session was replaced. Reconnecting…');
+                return;
+            }
+            if (r.status !== 200) { remoteFail(r.data.error); return; }
+            remoteOk();
+            let ran = false;
+            for (const c of Array.isArray(r.data.commands) ? r.data.commands : []) {
+                if (!c || typeof c.seq !== 'number' || c.seq <= remote.lastSeq) continue;
+                remote.lastSeq = c.seq;
+                runRemoteCommand(c);
+                ran = true;
+            }
+            return ran ? 'soon' : undefined;    // after a command, report the new status quickly
+        } catch (e) {
+            if (gen === remote.gen) remoteFail();
+        }
+    }
+
+    const REMOTE_LABELS = { play: 'Play', pause: 'Pause', next: 'Next', prev: 'Previous', back: 'Back', restart: 'To start', cue: 'Cue' };
+
+    function runRemoteCommand(c) {
+        switch (c.action) {
+            case 'play': if (state.playState !== 'playing') play(); break;
+            case 'pause': if (state.playState === 'playing') pause(); break;
+            case 'next': next(); break;
+            case 'prev': prev(); break;
+            case 'back': back(); break;
+            case 'restart': restart(); break;
+            case 'cue':
+                if (Number.isInteger(c.index) && state.cues[c.index]) setCurrent(state.cues[c.index].id);
+                break;
+            default: return;
+        }
+        showToast('Phone: ' + REMOTE_LABELS[c.action] + (c.action === 'cue' ? ' song ' + (c.index + 1) : ''), 'info');
+    }
+
+    function remoteOk() {
+        remote.lastOk = Date.now();
+        if (remote.conn === 'offline') showToast('Phone remote reconnected');
+        if (remote.conn !== 'connected') setRemoteConn('connected', '');
+    }
+
+    function remoteFail(message) {
+        const wasOk = remote.conn === 'connected';
+        setRemoteConn('offline', typeof message === 'string' ? message.slice(0, 200) : '');
+        if (wasOk) showToast('Phone remote: can\'t reach the website. Retrying…', 'danger');
+    }
+
+    function setRemoteConn(conn, msg) {
+        remote.conn = conn;
+        remote.msg = msg || '';
+        renderRemotePanel();
+    }
+
+    function remoteHost() {
+        try { return new URL(state.remote.url).host; } catch (e) { return ''; }
+    }
+
+    function renderRemotePanel() {
+        const panel = $('remote-panel');
+        const on = state.mode === 'rehearsal';
+        panel.classList.toggle('hidden', !on);
+        if (!on) return;
+        const configured = !!state.remote.url;
+        const pill = $('remote-pill');
+        const look = !configured ? ['Not set up', 'neutral']
+            : remote.conn === 'connected' ? ['Connected', 'success']
+            : remote.conn === 'offline' ? ['Offline', 'danger']
+            : ['Connecting', 'info'];
+        pill.textContent = look[0];
+        pill.className = 'status-pill ' + look[1];
+        $('remote-code').textContent = configured ? fmtCode(state.remote.code) : '—';
+        $('remote-host').textContent = remoteHost();
+        const msg = $('remote-msg');
+        msg.classList.toggle('danger', configured && remote.conn === 'offline');
+        msg.textContent = !configured
+            ? 'Add the remote website address in Edit mode to control the music from your phone.'
+            : remote.conn === 'offline'
+                ? (remote.msg || 'Can\'t reach the website.') + ' Retrying every ' + state.remote.pollSeconds + 's. Keyboard and buttons still work.'
+                : 'On your phone, open the website and enter this code.';
+        renderRemoteSeen();
+    }
+
+    function renderRemoteSeen() {
+        if (state.mode !== 'rehearsal') return;
+        const seen = $('remote-seen');
+        if (!remote.lastOk) { seen.textContent = ''; return; }
+        const secs = Math.max(0, Math.round((Date.now() - remote.lastOk) / 1000));
+        seen.textContent = 'Last contact ' + (secs < 2 ? 'just now' : secs + 's ago');
+    }
+    setInterval(renderRemoteSeen, 1000);
+
+    function renderRemoteSettings() {
+        const urlInput = $('remote-url');
+        if (document.activeElement !== urlInput) urlInput.value = state.remote.url;
+        $('remote-poll').value = String(state.remote.pollSeconds);
+        $('edit-code').textContent = fmtCode(state.remote.code);
     }
 
     // ------------------------------------------------------------------
@@ -2038,7 +2397,8 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
             savedAt: new Date().toISOString(),
             cues: state.cues.map(c => ({
                 file: c.file, title: c.title, notes: c.notes, volume: c.volume, start: c.start, end: c.end, loop: c.loop
-            }))
+            })),
+            remote: { url: state.remote.url, pollSeconds: state.remote.pollSeconds, code: state.remote.code }
         };
         const lines = [
             '// version: ' + version,
@@ -2229,6 +2589,31 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         });
         $('btn-help').addEventListener('click', () => openModal('help-modal'));
         $('btn-exit-show').addEventListener('click', confirmExitShow);
+        $('btn-new-code').addEventListener('click', confirmNewCode);
+
+        $('remote-url').addEventListener('input', (e) => e.target.classList.remove('invalid'));
+        $('remote-url').addEventListener('change', (e) => {
+            const url = normaliseRemoteUrl(e.target.value);
+            if (url === null) {
+                e.target.classList.add('invalid');
+                showToast('Enter a full https:// address, e.g. https://your-remote.a.run.app', 'danger');
+                return;
+            }
+            if (url === state.remote.url) { e.target.value = url; return; }
+            state.remote.url = url;
+            e.target.value = url;
+            if (url && !state.remote.code) state.remote.code = newPairingCode();
+            markDirty();
+            renderRemoteSettings();
+        });
+        $('remote-poll').addEventListener('change', (e) => {
+            const n = clampPoll(e.target.value);
+            e.target.value = String(n);
+            if (n !== state.remote.pollSeconds) {
+                state.remote.pollSeconds = n;
+                markDirty();
+            }
+        });
 
         document.querySelectorAll('.modal').forEach(m => {
             m.addEventListener('click', (e) => {
@@ -2258,6 +2643,10 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
     function init() {
         wire();
         const hadFile = loadFromPlaylistFile();
+        if (!state.remote.code) {
+            state.remote.code = newPairingCode();
+            if (state.remote.url) state.dirty = true;   // remote set up but no code yet: needs saving
+        }
         state.cues.forEach(c => probeFile(c.file));
         if (state.cues.length) {
             state.currentId = state.cues[0].id;
