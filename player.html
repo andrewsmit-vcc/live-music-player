@@ -1,4 +1,4 @@
-<!-- version: 3.2.0 -->
+<!-- version: 3.2.2 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -380,7 +380,7 @@ input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
     gap: 1.5rem;
 }
 
-.show-main { display: flex; flex-direction: column; gap: 1.5rem; min-height: 0; overflow: hidden; }
+.show-main { display: flex; flex-direction: column; gap: 1.5rem; min-height: 0; overflow: hidden; padding: 6px; margin: -6px; }   /* room for the Now panel's glow */
 
 /* Right column: remote panel (Rehearsal only) above the running order */
 .show-side { display: flex; flex-direction: column; gap: 1.5rem; min-height: 0; }
@@ -397,6 +397,17 @@ input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
 /* Rehearsal remote */
 .remote-panel { padding: 1.25rem 1.5rem; display: flex; flex-direction: column; gap: 0.75rem; flex-shrink: 0; }
 .remote-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.remote-toggle {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    width: 100%; padding: 0; border: none; background: none;
+    text-align: left; cursor: pointer; user-select: none;
+}
+.remote-toggle .micro-label { margin: 0; }
+.remote-toggle-end { display: flex; align-items: center; gap: 0.6rem; color: var(--text-muted); }
+.remote-toggle:hover .chev { color: var(--accent); }
+.remote-toggle .chev { transition: all 0.2s ease; }
+.remote-panel.open .chev { transform: rotate(90deg); }
+.remote-details { display: flex; flex-direction: column; gap: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color); }
 .remote-code { font-family: var(--font-mono); font-size: 2rem; font-weight: 700; letter-spacing: 0.12em; line-height: 1.1; }
 .remote-host { text-align: right; word-break: break-all; }
 .remote-msg { color: #334155; line-height: 1.45; }
@@ -671,6 +682,22 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
 
 .now-panel { flex: 1 1 auto; min-height: 0; padding: clamp(1rem, 3vh, 2rem); gap: clamp(0.5rem, 1.8vh, 1.25rem); }
 .now-panel > * { flex-shrink: 0; }
+
+/* The current song is the focus of the screen: a coloured top band, tinted border
+   and soft glow, coloured by state (indigo ready, green playing, amber paused). */
+#now-panel {
+    --now-color: var(--accent);
+    --now-ring: rgba(79,70,229,0.10);
+    --now-edge: #c7d2fe;
+    border: 1px solid var(--now-edge);
+    border-top: 5px solid var(--now-color);
+    box-shadow: 0 0 0 4px var(--now-ring), 0 12px 24px -8px rgba(15,23,42,0.12);
+    transition: all 0.2s ease;
+}
+#now-panel.is-playing { --now-color: var(--success); --now-ring: rgba(16,185,129,0.14); --now-edge: #a7f3d0; }
+#now-panel.is-paused  { --now-color: #f59e0b;        --now-ring: rgba(245,158,11,0.14); --now-edge: #fde68a; }
+#now-panel.is-missing { --now-color: var(--danger);  --now-ring: rgba(239,68,68,0.12);  --now-edge: #fecaca; }
+#now-panel .micro-label { color: var(--now-color); }
 .now-title { font-size: clamp(1.2rem, min(4.2vh, 4.5vw), 2.25rem); }
 .now-panel .notes-box { flex: 0 1 auto; min-height: 3.2em; overflow-y: auto; font-size: clamp(0.95rem, 2.6vh, 1.3rem); }
 /* Fade the bottom edge when a long note doesn't fit, as a hint to scroll it */
@@ -842,7 +869,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                 <div class="show-grid">
                     <!-- Left: current song with Next up beneath it -->
                     <div class="show-main">
-                    <div class="glass-panel now-panel">
+                    <div id="now-panel" class="glass-panel now-panel">
                         <div class="micro-label">Now <span id="now-pill" class="status-pill info">Ready</span><span id="now-loop" class="status-pill neutral hidden" title="Repeats until stopped"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>Repeat</span></div>
                         <div>
                             <div id="now-title" class="now-title"></div>
@@ -868,18 +895,24 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                     <!-- Right: phone remote status (Rehearsal only) and the full running order -->
                     <div class="show-side">
                     <div id="remote-panel" class="glass-panel remote-panel hidden">
-                        <div class="remote-row">
-                            <div class="micro-label">Phone remote <span id="remote-pill" class="status-pill neutral">Off</span></div>
-                            <span id="remote-seen" class="muted small-text"></span>
-                        </div>
-                        <div class="remote-row">
-                            <div>
-                                <div class="label-like">Pairing code</div>
-                                <div id="remote-code" class="remote-code"></div>
+                        <!-- Header is always visible; click it to show the pairing details -->
+                        <button id="remote-toggle" class="remote-toggle" type="button" aria-expanded="false" aria-controls="remote-details" title="Show or hide the pairing code">
+                            <span class="micro-label">Phone remote <span id="remote-pill" class="status-pill neutral">Off</span></span>
+                            <span class="remote-toggle-end">
+                                <span id="remote-seen" class="muted small-text"></span>
+                                <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                            </span>
+                        </button>
+                        <div id="remote-details" class="remote-details hidden">
+                            <div class="remote-row">
+                                <div>
+                                    <div class="label-like">Pairing code</div>
+                                    <div id="remote-code" class="remote-code"></div>
+                                </div>
+                                <div id="remote-host" class="remote-host muted small-text mono"></div>
                             </div>
-                            <div id="remote-host" class="remote-host muted small-text mono"></div>
+                            <div id="remote-msg" class="remote-msg small-text"></div>
                         </div>
-                        <div id="remote-msg" class="remote-msg small-text"></div>
                     </div>
                     <div class="glass-panel order-panel">
                         <div class="panel-pad list-head">
@@ -1601,6 +1634,10 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         const st = statusFor(cue) || { text: 'Ready', cls: 'info' };
         $('now-pill').textContent = st.text;
         $('now-pill').className = 'status-pill ' + st.cls;
+        const np = $('now-panel');
+        np.classList.toggle('is-playing', st.cls === 'success');
+        np.classList.toggle('is-paused', st.cls === 'warning');
+        np.classList.toggle('is-missing', st.cls === 'danger');
         $('now-loop').classList.toggle('hidden', !(cue && cue.loop));
 
         if (nextCue) {
@@ -2275,11 +2312,24 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         try { return new URL(state.remote.url).host; } catch (e) { return ''; }
     }
 
+    // Pairing details are collapsed by default to save space; the choice is remembered on this computer.
+    let remoteOpen = false;
+    try { remoteOpen = localStorage.getItem('lmp.remoteOpen') === '1'; } catch (e) { /* storage unavailable */ }
+
+    function toggleRemoteDetails() {
+        remoteOpen = !remoteOpen;
+        try { localStorage.setItem('lmp.remoteOpen', remoteOpen ? '1' : '0'); } catch (e) { /* not remembered */ }
+        renderRemotePanel();
+    }
+
     function renderRemotePanel() {
         const panel = $('remote-panel');
         const on = state.mode === 'rehearsal';
         panel.classList.toggle('hidden', !on);
         if (!on) return;
+        panel.classList.toggle('open', remoteOpen);
+        $('remote-details').classList.toggle('hidden', !remoteOpen);
+        $('remote-toggle').setAttribute('aria-expanded', remoteOpen ? 'true' : 'false');
         const configured = !!state.remote.url;
         const pill = $('remote-pill');
         const look = !configured ? ['Not set up', 'neutral']
@@ -2594,6 +2644,8 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         $('btn-help').addEventListener('click', () => openModal('help-modal'));
         $('btn-exit-show').addEventListener('click', confirmExitShow);
         $('btn-new-code').addEventListener('click', confirmNewCode);
+        $('remote-toggle').addEventListener('click', toggleRemoteDetails);
+        $('remote-toggle').addEventListener('mousedown', e => e.preventDefault());   // keep keyboard focus on the page
 
         $('remote-url').addEventListener('input', (e) => e.target.classList.remove('invalid'));
         $('remote-url').addEventListener('change', (e) => {
