@@ -1,4 +1,4 @@
-<!-- version: 2.0.0 -->
+<!-- version: 2.1.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -845,7 +845,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         </div>
         <p id="confirm-text"></p>
         <div class="form-actions">
-            <button class="btn" type="button" data-close>Cancel</button>
+            <button id="confirm-cancel" class="btn" type="button" data-close>Cancel</button>
             <button id="confirm-ok" class="btn danger" type="button">Remove</button>
         </div>
     </div>
@@ -892,7 +892,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                 <li><strong>Download</strong> saves a copy of playlist.js to your Downloads folder. Move it into the player folder to use it.</li>
                 <li>A song marked <span class="status-pill danger">Missing</span> isn't in the player's folder, or has been renamed.</li>
                 <li>When a song ends, the next song is cued but doesn't start until you press Space.</li>
-                <li>Show mode hides the sidebar. Click <strong>Exit show</strong> at the top of the running order to bring it back. Music keeps playing when you switch modes.</li>
+                <li>Show mode hides the sidebar. Click <strong>Exit show</strong> at the top of the running order, then confirm, to bring it back. Music keeps playing when you switch modes.</li>
                 <li>A song with <strong>Repeat until stopped</strong> turned on loops from its start point to its stop point until you press Space (pause), &larr; (back to start) or &darr; (next song).</li>
             </ul>
         </div>
@@ -1909,17 +1909,42 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
     function closeModals() {
         document.querySelectorAll('.modal.active').forEach(m => m.classList.remove('active'));
         confirmAction = null;
+        const f = document.activeElement;
+        if (f && f.closest && f.closest('.modal')) f.blur();
     }
     function modalOpen() { return !!document.querySelector('.modal.active'); }
+
+    // Confirmation dialog. opts: { title, text, okLabel, danger, focusCancel }
+    function askConfirm(opts, action) {
+        $('confirm-title').textContent = opts.title;
+        $('confirm-text').textContent = opts.text;
+        const ok = $('confirm-ok');
+        ok.textContent = opts.okLabel;
+        ok.className = 'btn ' + (opts.danger ? 'danger' : 'primary');
+        confirmAction = action;
+        openModal('confirm-modal');
+        (opts.focusCancel ? $('confirm-cancel') : ok).focus();
+    }
 
     function confirmRemove(id) {
         const cue = cueById(id);
         if (!cue) return;
-        $('confirm-title').textContent = 'Remove song?';
-        $('confirm-text').textContent = '"' + cue.title + '" will be removed from the running order. The mp3 file itself is not deleted.';
-        confirmAction = () => removeCue(id);
-        openModal('confirm-modal');
-        $('confirm-ok').focus();
+        askConfirm({
+            title: 'Remove song?',
+            text: '"' + cue.title + '" will be removed from the running order. The mp3 file itself is not deleted.',
+            okLabel: 'Remove',
+            danger: true
+        }, () => removeCue(id));
+    }
+
+    // Guard against an accidental click on "Exit show" during a performance.
+    function confirmExitShow() {
+        askConfirm({
+            title: 'Exit Show mode?',
+            text: 'The sidebar and editing will come back. Any song that is playing keeps playing.',
+            okLabel: 'Exit show',
+            focusCancel: true
+        }, () => setMode(state.returnMode === 'rehearsal' ? 'rehearsal' : 'edit'));
     }
 
     // ------------------------------------------------------------------
@@ -2114,6 +2139,8 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         return false;
     }
 
+    const TRANSPORT_KEYS = [' ', 'Spacebar', 'ArrowUp', 'ArrowDown', 'ArrowLeft'];
+
     document.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
             e.preventDefault();
@@ -2121,8 +2148,11 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
             return;
         }
         if (modalOpen()) {
-            if (e.key === 'Escape') { e.preventDefault(); closeModals(); }
-            return;
+            if (e.key === 'Escape') { e.preventDefault(); closeModals(); return; }
+            // A transport key cancels any open dialog and still does its job,
+            // so a dialog opened by accident can never block the show.
+            if (!TRANSPORT_KEYS.includes(e.key)) return;
+            closeModals();
         }
         if (e.key === 'Escape' && isTyping(e.target)) { e.target.blur(); return; }
         if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -2195,7 +2225,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
             showToast('Downloaded playlist.js — move it into the player folder to use it', 'info');
         });
         $('btn-help').addEventListener('click', () => openModal('help-modal'));
-        $('btn-exit-show').addEventListener('click', () => setMode(state.returnMode === 'rehearsal' ? 'rehearsal' : 'edit'));
+        $('btn-exit-show').addEventListener('click', confirmExitShow);
 
         document.querySelectorAll('.modal').forEach(m => {
             m.addEventListener('click', (e) => {
