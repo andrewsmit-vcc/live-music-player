@@ -1,4 +1,4 @@
-<!-- version: 1.1.0 -->
+<!-- version: 1.2.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -94,7 +94,7 @@
 
             <!-- ----- Show & Rehearsal modes (shared layout) ----- -->
             <section class="view" id="view-show">
-                <div class="view-header">
+                <div class="view-header" id="show-header">
                     <div>
                         <h1 id="show-heading">Show</h1>
                         <p id="show-subheading"></p>
@@ -110,6 +110,8 @@
                 </div>
 
                 <div class="show-grid">
+                    <!-- Left: current song with Next up beneath it -->
+                    <div class="show-main">
                     <div class="glass-panel now-panel">
                         <div class="micro-label">Now <span id="now-pill" class="status-pill info">Ready</span><span id="now-loop" class="status-pill neutral hidden" title="Repeats until stopped"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>Repeat</span></div>
                         <div>
@@ -131,16 +133,18 @@
                         </div>
                         <div id="next-notes" class="notes-box"></div>
                     </div>
-                </div>
-
-                <div class="glass-panel">
-                    <div class="panel-pad list-head">
-                        <div class="panel-title flush">
-                            <h3>Running order</h3>
-                            <span id="list-hint" class="muted small-text"></span>
-                        </div>
                     </div>
-                    <ul id="show-list" class="cue-list"></ul>
+
+                    <!-- Right: full running order -->
+                    <div class="glass-panel order-panel">
+                        <div class="panel-pad list-head">
+                            <div class="panel-title flush">
+                                <h3>Running order</h3>
+                                <span id="list-hint" class="muted small-text"></span>
+                            </div>
+                        </div>
+                        <ul id="show-list" class="cue-list"></ul>
+                    </div>
                 </div>
             </section>
         </main>
