@@ -1,4 +1,4 @@
-// version: 1.1.0
+// version: 1.1.1
 // Live Music Player — runs offline from a local folder in Chrome.
 // Songs and their settings are loaded from playlist.js (window.PLAYLIST) in the same folder.
 'use strict';
@@ -899,6 +899,8 @@
             renderDetail();
         } else {
             const rehearsal = state.mode === 'rehearsal';
+            // Show mode drops the page title and show name to give the cues the whole screen.
+            $('show-header').classList.toggle('hidden', !rehearsal);
             $('show-heading').textContent = rehearsal ? 'Rehearsal' : 'Show';
             $('show-subheading').textContent = state.showName || (rehearsal ? 'Practise and jump around freely.' : 'Ready to run the show.');
             $('rehearsal-note').classList.toggle('hidden', !rehearsal);
