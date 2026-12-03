@@ -1,4 +1,4 @@
-<!-- version: 2.1.0 -->
+<!-- version: 2.2.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -815,9 +815,9 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                 <div class="transport-times"><span id="t-elapsed">0:00</span><span id="t-remaining">-0:00</span></div>
             </div>
             <div class="transport-buttons">
-                <button id="t-prev" class="t-btn" type="button" tabindex="-1" title="Previous song (Up arrow)">
+                <button id="t-prev" class="t-btn" type="button" tabindex="-1" title="Previous song (Left arrow when the song is at its start)">
                     <span class="t-label"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5"></line></svg>Previous</span>
-                    <span class="key">&uarr;</span>
+                    <span class="key">&larr; &larr;</span>
                 </button>
                 <button id="t-restart" class="t-btn" type="button" tabindex="-1" title="Back to start of song (Left arrow)">
                     <span class="t-label"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>To start</span>
@@ -827,9 +827,9 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                     <span class="t-label" id="t-play-label"></span>
                     <span class="key">Space</span>
                 </button>
-                <button id="t-next" class="t-btn" type="button" tabindex="-1" title="Next song (Down arrow)">
+                <button id="t-next" class="t-btn" type="button" tabindex="-1" title="Next song (Right arrow)">
                     <span class="t-label"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>Next</span>
-                    <span class="key">&darr;</span>
+                    <span class="key">&rarr;</span>
                 </button>
             </div>
         </footer>
@@ -865,9 +865,8 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                 <thead><tr><th>Key</th><th>Action</th></tr></thead>
                 <tbody>
                     <tr><td><span class="key">Space</span></td><td>Play / pause the current song</td></tr>
-                    <tr><td><span class="key">&darr;</span></td><td>Stop and cue the next song</td></tr>
-                    <tr><td><span class="key">&uarr;</span></td><td>Stop and cue the previous song</td></tr>
-                    <tr><td><span class="key">&larr;</span></td><td>Stop and go back to the start of the song</td></tr>
+                    <tr><td><span class="key">&rarr;</span></td><td>Stop and cue the next song</td></tr>
+                    <tr><td><span class="key">&larr;</span></td><td>Stop and go back to the start of the song. If the song is already stopped at its start, cue the previous song instead (so mid-song, press it twice to go back a song).</td></tr>
                     <tr><td><span class="key">Ctrl</span> + <span class="key">S</span></td><td>Save playlist.js</td></tr>
                 </tbody>
             </table>
@@ -893,7 +892,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                 <li>A song marked <span class="status-pill danger">Missing</span> isn't in the player's folder, or has been renamed.</li>
                 <li>When a song ends, the next song is cued but doesn't start until you press Space.</li>
                 <li>Show mode hides the sidebar. Click <strong>Exit show</strong> at the top of the running order, then confirm, to bring it back. Music keeps playing when you switch modes.</li>
-                <li>A song with <strong>Repeat until stopped</strong> turned on loops from its start point to its stop point until you press Space (pause), &larr; (back to start) or &darr; (next song).</li>
+                <li>A song with <strong>Repeat until stopped</strong> turned on loops from its start point to its stop point until you press Space (pause), &larr; (back to start) or &rarr; (next song).</li>
             </ul>
         </div>
     </div>
@@ -1302,6 +1301,13 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
     function togglePlay() {
         if (state.playState === 'playing') pause(); else play();
         flash('t-play');
+    }
+
+    // Left arrow: back to the start of the song; if it's already stopped at its start
+    // (a stopped song is always parked at its start), go to the previous song instead.
+    function back() {
+        if (!currentCue()) return;
+        if (state.playState === 'stopped') prev(); else restart();
     }
 
     function restart() {
@@ -1763,7 +1769,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                     el('span', { class: 'toggle' }, [loopInput, el('span', { class: 'toggle-track' })]),
                     el('span', { text: 'Repeat until stopped' })
                 ]),
-                el('small', { text: 'Plays from "Start at" to "Stop at" (or the end of the file) over and over, until you press Space, \u2190 or \u2193.' })
+                el('small', { text: 'Plays from "Start at" to "Stop at" (or the end of the file) over and over, until you press Space, \u2190 or \u2192.' })
             ]),
             el('div', { class: 'form-row' }, [
                 el('div', { class: 'form-group' }, [
@@ -2139,7 +2145,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         return false;
     }
 
-    const TRANSPORT_KEYS = [' ', 'Spacebar', 'ArrowUp', 'ArrowDown', 'ArrowLeft'];
+    const TRANSPORT_KEYS = [' ', 'Spacebar', 'ArrowLeft', 'ArrowRight'];
 
     document.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
@@ -2163,14 +2169,11 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
             case 'Spacebar':
                 if (!e.repeat) togglePlay();
                 break;
-            case 'ArrowUp':
-                if (!e.repeat) prev();
-                break;
-            case 'ArrowDown':
+            case 'ArrowRight':
                 if (!e.repeat) next();
                 break;
             case 'ArrowLeft':
-                if (!e.repeat) restart();
+                if (!e.repeat) back();
                 break;
             default:
                 handled = false;
