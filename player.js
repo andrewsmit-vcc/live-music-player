@@ -1,4 +1,4 @@
-// version: 1.1.1
+// version: 1.2.0
 // Live Music Player — runs offline from a local folder in Chrome.
 // Songs and their settings are loaded from playlist.js (window.PLAYLIST) in the same folder.
 'use strict';
@@ -622,6 +622,13 @@
         const scroller = state.mode === 'edit' ? $('content') : list;
         const sr = scroller.getBoundingClientRect();
         const rr = row.getBoundingClientRect();
+        if (state.mode !== 'edit') {
+            // Running order: keep the current song near the top (previous song just above it)
+            // so the songs coming up stay in view.
+            const prevRow = row.previousElementSibling;
+            scroller.scrollTop += (rr.top - sr.top) - (prevRow ? prevRow.offsetHeight : 0);
+            return;
+        }
         if (rr.top < sr.top) scroller.scrollTop -= sr.top - rr.top;
         else if (rr.bottom > sr.bottom) scroller.scrollTop += rr.bottom - sr.bottom;
     }
