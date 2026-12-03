@@ -1,4 +1,4 @@
-<!-- version: 3.2.2 -->
+<!-- version: 3.3.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -689,36 +689,34 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
     --now-color: var(--accent);
     --now-ring: rgba(79,70,229,0.10);
     --now-edge: #c7d2fe;
+    --now-bg: #ffffff;                    /* ready / stopped: plain white */
+    background: var(--now-bg);
     border: 1px solid var(--now-edge);
     border-top: 5px solid var(--now-color);
     box-shadow: 0 0 0 4px var(--now-ring), 0 12px 24px -8px rgba(15,23,42,0.12);
-    transition: all 0.2s ease;
+    transition: all 0.3s ease;
 }
-#now-panel.is-playing { --now-color: var(--success); --now-ring: rgba(16,185,129,0.14); --now-edge: #a7f3d0; }
-#now-panel.is-paused  { --now-color: #f59e0b;        --now-ring: rgba(245,158,11,0.14); --now-edge: #fde68a; }
-#now-panel.is-missing { --now-color: var(--danger);  --now-ring: rgba(239,68,68,0.12);  --now-edge: #fecaca; }
+/* Background tints are very pale so text keeps full contrast */
+#now-panel.is-playing { --now-color: var(--success); --now-ring: rgba(16,185,129,0.14); --now-edge: #a7f3d0; --now-bg: #f0fdf4; }
+#now-panel.is-paused  { --now-color: #f59e0b;        --now-ring: rgba(245,158,11,0.14); --now-edge: #fde68a; --now-bg: #fffbeb; }
+#now-panel.is-missing { --now-color: var(--danger);  --now-ring: rgba(239,68,68,0.12);  --now-edge: #fecaca; --now-bg: #fef2f2; }
+#now-panel .progress { background: rgba(15,23,42,0.06); }   /* track stays visible on any tint */
 #now-panel .micro-label { color: var(--now-color); }
 .now-title { font-size: clamp(1.2rem, min(4.2vh, 4.5vw), 2.25rem); }
 .now-panel .notes-box { flex: 0 1 auto; min-height: 3.2em; overflow-y: auto; font-size: clamp(0.95rem, 2.6vh, 1.3rem); }
 /* Fade the bottom edge when a long note doesn't fit, as a hint to scroll it */
-.now-panel .notes-box.overflowing { -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
+.notes-box.overflowing { -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
 .big-remaining { font-size: clamp(2rem, min(8vh, 11vw), 4rem); }
 .big-elapsed { font-size: clamp(0.9rem, 2vh, 1.1rem); }
 
-.next-panel { flex: 0 1 auto; min-height: 0; padding: clamp(0.85rem, 2.4vh, 1.5rem); gap: clamp(0.4rem, 1.4vh, 1rem); overflow: hidden; }
+/* Next up shows its notes in full when there's room. When space runs short it gives
+   way first (flex-shrink 1000 vs 1), down to its title + about 2 lines of notes (the
+   minimum is set by fitNotes() in the script), before the current song's notes shrink. */
+.next-panel { flex: 0 1000 auto; min-height: 0; padding: clamp(0.85rem, 2.4vh, 1.5rem); gap: clamp(0.4rem, 1.4vh, 1rem); }
 .next-panel > * { flex-shrink: 0; }
 .next-title { font-size: clamp(1rem, min(2.8vh, 4vw), 1.35rem); }
 .notes-text { display: block; }
-.next-panel .notes-box { font-size: clamp(0.85rem, 2vh, 1rem); }
-.next-panel .notes-text {           /* up to 2 whole lines, then "…" */
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-}
-@media (max-height: 660px) {
-    .next-panel .notes-text { -webkit-line-clamp: 1; }
-}
+.next-panel .notes-box { flex: 0 1 auto; overflow-y: auto; font-size: clamp(0.85rem, 2vh, 1rem); }
 
 /* Short screens (e.g. 1366x768 laptops) */
 @media (max-height: 820px) {
@@ -1658,11 +1656,41 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
         updateTimes();
     }
 
+    // Next up's notes may shrink to about 2 lines (1 on very short screens), or to the
+    // note's own height if it's shorter; then mark any notes box that doesn't fit so it
+    // fades at the bottom as a hint to scroll.
     function markNotesOverflow() {
-        const nb = $('now-notes');
-        nb.classList.remove('overflowing');
-        nb.scrollTop = 0;
-        if (state.mode !== 'edit') nb.classList.toggle('overflowing', nb.scrollHeight > nb.clientHeight + 1);
+        const nowBox = $('now-notes');
+        const nextBox = $('next-notes');
+        const nextPanel = nextBox.parentElement;
+        nextBox.style.minHeight = '';
+        nextPanel.style.minHeight = '';
+        if (state.mode !== 'edit') {
+            let notesMin = 0;
+            if (!nextBox.classList.contains('hidden')) {
+                const cs = getComputedStyle(nextBox);
+                const label = nextBox.querySelector('.notes-label');
+                const lines = window.innerHeight <= 660 ? 1 : 2;
+                const twoLines = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) +
+                    (label ? label.offsetHeight + parseFloat(getComputedStyle(label).marginBottom) : 0) +
+                    lines * parseFloat(cs.lineHeight);
+                notesMin = Math.ceil(Math.min(nextBox.scrollHeight, twoLines));
+                nextBox.style.minHeight = notesMin + 'px';
+            }
+            // The panel's own minimum: everything in it at full size except the notes at their minimum.
+            const pcs = getComputedStyle(nextPanel);
+            const kids = Array.from(nextPanel.children).filter(k => !k.classList.contains('hidden'));
+            let min = parseFloat(pcs.paddingTop) + parseFloat(pcs.paddingBottom) +
+                parseFloat(pcs.borderTopWidth) + parseFloat(pcs.borderBottomWidth) +
+                (parseFloat(pcs.rowGap) || 0) * Math.max(0, kids.length - 1);
+            kids.forEach(k => { min += k === nextBox ? notesMin : k.offsetHeight; });
+            nextPanel.style.minHeight = Math.ceil(min) + 'px';
+        }
+        [nowBox, nextBox].forEach(box => {
+            box.classList.remove('overflowing');
+            box.scrollTop = 0;
+            if (state.mode !== 'edit') box.classList.toggle('overflowing', box.scrollHeight > box.clientHeight + 1);
+        });
     }
 
     function renderShowList() {
