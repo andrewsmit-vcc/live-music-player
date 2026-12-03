@@ -1,4 +1,4 @@
-// version: 1.0.0
+// version: 1.1.0
 // Live Music Player — runs offline from a local folder in Chrome.
 // Songs and their settings are loaded from playlist.js (window.PLAYLIST) in the same folder.
 'use strict';
@@ -17,6 +17,7 @@
         copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>',
         grip: '<circle cx="9" cy="6" r="1"></circle><circle cx="15" cy="6" r="1"></circle><circle cx="9" cy="12" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="9" cy="18" r="1"></circle><circle cx="15" cy="18" r="1"></circle>',
         music: '<path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle>',
+        repeat: '<polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path>',
         target: '<circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle>',
         x: '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>'
     };
@@ -136,7 +137,7 @@
     const state = {
         showName: '',
         fileVersion: '',
-        cues: [],            // { id, file, title, notes, volume, start, end }
+        cues: [],            // { id, file, title, notes, volume, start, end, loop }
         currentId: null,     // the cue loaded in the player
         selectedId: null,    // the cue open in the Edit detail panel
         mode: 'edit',
@@ -163,7 +164,8 @@
             notes: cleanText(raw.notes),
             volume: clamp(Math.round(volume), 0, 100),
             start: round1(start),
-            end: end === null ? null : round1(end)
+            end: end === null ? null : round1(end),
+            loop: raw.loop === true
         };
     }
 
@@ -272,8 +274,38 @@
         updateTimes();
     });
 
+    // How close to the very end of the file a repeating song jumps back, so the loop has no gap.
+    const LOOP_MARGIN = 0.05;
+
+    // Called on every animation frame and on timeupdate (which keeps firing when the tab is in
+    // the background). Enforces the stop point, and loops a repeating song back to its start.
+    // Returns true if the song finished and the next one was cued.
+    function checkEnd() {
+        const cue = currentCue();
+        if (state.playState !== 'playing' || !cue || loadedId !== cue.id) return false;
+        let stopAt = cue.end;
+        if (stopAt === null && cue.loop && isFinite(audio.duration)) stopAt = audio.duration - LOOP_MARGIN;
+        if (stopAt === null || audio.currentTime < stopAt) return false;
+        if (cue.loop) {
+            audio.currentTime = cue.start;
+            return false;
+        }
+        finishCue();
+        return true;
+    }
+
+    audio.addEventListener('timeupdate', checkEnd);
+
     audio.addEventListener('ended', () => {
-        if (state.playState === 'playing') finishCue();
+        if (state.playState !== 'playing') return;
+        const cue = currentCue();
+        if (cue && cue.loop) {
+            audio.currentTime = cue.start;
+            const p = audio.play();
+            if (p && p.catch) p.catch(() => { /* reported by the error handler */ });
+        } else {
+            finishCue();
+        }
     });
 
     audio.addEventListener('error', () => {
@@ -299,11 +331,7 @@
     function startLoop() {
         if (rafId !== null) return;
         const tick = () => {
-            const cue = currentCue();
-            if (state.playState === 'playing' && cue && cue.end !== null && audio.currentTime >= cue.end) {
-                finishCue();
-                return;
-            }
+            if (checkEnd()) return;
             updateTimes();
             rafId = requestAnimationFrame(tick);
         };
@@ -469,6 +497,7 @@
         const st = statusFor(cue) || { text: 'Ready', cls: 'info' };
         $('t-pill').textContent = st.text;
         $('t-pill').className = 'status-pill ' + st.cls;
+        $('t-loop').classList.toggle('hidden', !(cue && cue.loop));
 
         const playing = state.playState === 'playing';
         const label = $('t-play-label');
@@ -500,9 +529,10 @@
 
         if (state.mode !== 'edit') {
             const big = $('big-remaining');
+            const counting = state.playState === 'playing' && len > 0 && cue && !cue.loop;
             big.textContent = '-' + fmt(remaining);
-            big.classList.toggle('urgent', state.playState === 'playing' && len > 0 && remaining <= 10);
-            big.classList.toggle('warn', state.playState === 'playing' && len > 0 && remaining > 10 && remaining <= 30);
+            big.classList.toggle('urgent', counting && remaining <= 10);
+            big.classList.toggle('warn', counting && remaining > 10 && remaining <= 30);
             $('big-elapsed').textContent = fmt(elapsed) + ' / ' + fmt(len);
             $('big-progress').firstElementChild.style.width = (frac * 100).toFixed(2) + '%';
         }
@@ -529,10 +559,12 @@
         const st = statusFor(cue) || { text: 'Ready', cls: 'info' };
         $('now-pill').textContent = st.text;
         $('now-pill').className = 'status-pill ' + st.cls;
+        $('now-loop').classList.toggle('hidden', !(cue && cue.loop));
 
         if (nextCue) {
             $('next-title').textContent = (i + 2) + '. ' + nextCue.title;
             const bits = [fmt(segmentLength(nextCue))];
+            if (nextCue.loop) bits.push('Repeats until stopped');
             if (nextCue.volume !== 100) bits.push('Volume ' + nextCue.volume + '%');
             if (state.missing.has(nextCue.file)) bits.push('FILE MISSING');
             $('next-meta').textContent = bits.join(' · ');
@@ -567,7 +599,8 @@
                 el('div', { class: 'cue-main' }, [
                     el('div', { class: 'cue-title' }, [
                         el('span', { class: 'cue-title-text', text: cue.title }),
-                        st ? el('span', { class: 'status-pill ' + st.cls, text: st.text }) : null
+                        st ? el('span', { class: 'status-pill ' + st.cls, text: st.text }) : null,
+                        cue.loop ? loopPill() : null
                     ]),
                     cue.notes ? el('div', { class: 'cue-sub', text: cue.notes.replace(/\s+/g, ' ') }) : null
                 ]),
@@ -591,6 +624,10 @@
         const rr = row.getBoundingClientRect();
         if (rr.top < sr.top) scroller.scrollTop -= sr.top - rr.top;
         else if (rr.bottom > sr.bottom) scroller.scrollTop += rr.bottom - sr.bottom;
+    }
+
+    function loopPill() {
+        return el('span', { class: 'status-pill neutral', title: 'Repeats until stopped' }, [icon('repeat', 11), 'Repeat']);
     }
 
     function emptyState(text) {
@@ -626,7 +663,8 @@
                 el('div', { class: 'cue-main' }, [
                     el('div', { class: 'cue-title' }, [
                         el('span', { class: 'cue-title-text', text: cue.title }),
-                        st ? el('span', { class: 'status-pill ' + st.cls, text: st.text }) : null
+                        st ? el('span', { class: 'status-pill ' + st.cls, text: st.text }) : null,
+                        cue.loop ? loopPill() : null
                     ]),
                     el('div', { class: 'cue-sub' }, sub)
                 ]),
@@ -735,6 +773,17 @@
             renderLists();
         });
 
+        const loopInput = el('input', { type: 'checkbox', id: 'f-loop', role: 'switch' });
+        loopInput.checked = cue.loop;
+        loopInput.addEventListener('change', () => {
+            cue.loop = loopInput.checked;
+            loopInput.blur();   // so Space goes back to play / pause
+            markDirty();
+            renderLists();
+            renderTransport();
+            updateTimes();
+        });
+
         const startInput = timeInput('f-start', fmtPrecise(cue.start), '0:00.0');
         const endInput = timeInput('f-end', fmtPrecise(cue.end), 'end of file');
 
@@ -796,6 +845,13 @@
             el('div', { class: 'form-group' }, [
                 el('label', { for: 'f-volume', text: 'Volume' }),
                 el('div', { class: 'range-row' }, [volInput, volOut])
+            ]),
+            el('div', { class: 'form-group' }, [
+                el('label', { class: 'toggle-row', for: 'f-loop' }, [
+                    el('span', { class: 'toggle' }, [loopInput, el('span', { class: 'toggle-track' })]),
+                    el('span', { text: 'Repeat until stopped' })
+                ]),
+                el('small', { text: 'Plays from "Start at" to "Stop at" (or the end of the file) over and over, until you press Space, \u2190 or \u2193.' })
             ]),
             el('div', { class: 'form-row' }, [
                 el('div', { class: 'form-group' }, [
@@ -871,7 +927,7 @@
         let added = 0, skipped = 0;
         for (const name of names) {
             if (!isValidFileName(name)) { skipped++; continue; }
-            state.cues.push({ id: uid(), file: name, title: stripExt(name), notes: '', volume: 100, start: 0, end: null });
+            state.cues.push({ id: uid(), file: name, title: stripExt(name), notes: '', volume: 100, start: 0, end: null, loop: false });
             probeFile(name);
             added++;
         }
@@ -1034,7 +1090,7 @@
             showName: state.showName,
             savedAt: new Date().toISOString(),
             cues: state.cues.map(c => ({
-                file: c.file, title: c.title, notes: c.notes, volume: c.volume, start: c.start, end: c.end
+                file: c.file, title: c.title, notes: c.notes, volume: c.volume, start: c.start, end: c.end, loop: c.loop
             }))
         };
         const lines = [

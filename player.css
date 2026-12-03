@@ -1,4 +1,4 @@
-/* version: 1.0.0 */
+/* version: 1.1.0 */
 /* Live Music Player — styles (clean modern white dashboard) */
 
 :root {
@@ -215,6 +215,7 @@ p  { line-height: 1.5; color: var(--text-muted); }
     letter-spacing: 0.04em;
     padding: 0.15rem 0.55rem;
     white-space: nowrap;
+    gap: 0.25rem;
 }
 .status-pill.success { background: #d1fae5; color: #065f46; }
 .status-pill.danger  { background: #fee2e2; color: #991b1b; }
@@ -276,6 +277,27 @@ textarea.input { resize: vertical; min-height: 110px; line-height: 1.5; }
 .range-row output { min-width: 3.5rem; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 
 input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+
+/* Toggle switch — the real checkbox is visually hidden */
+.form-group label.toggle-row { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0; cursor: pointer; user-select: none; }
+.toggle { position: relative; display: inline-block; width: 34px; height: 20px; flex-shrink: 0; }
+.toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.toggle-track { position: absolute; inset: 0; background: #cbd5e1; border-radius: 999px; transition: all 0.2s ease; }
+.toggle-track::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    background: #ffffff;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    transition: all 0.2s ease;
+}
+.toggle input:checked + .toggle-track { background: var(--accent); }
+.toggle input:checked + .toggle-track::after { transform: translateX(14px); }
+.toggle input:focus-visible + .toggle-track { box-shadow: 0 0 0 3px rgba(79,70,229,0.2); }
 
 .form-actions { display: flex; justify-content: flex-end; gap: 1rem; margin-top: 2rem; flex-wrap: wrap; }
 

@@ -1,4 +1,4 @@
-<!-- version: 1.0.0 -->
+<!-- version: 1.1.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -111,7 +111,7 @@
 
                 <div class="show-grid">
                     <div class="glass-panel now-panel">
-                        <div class="micro-label">Now <span id="now-pill" class="status-pill info">Ready</span></div>
+                        <div class="micro-label">Now <span id="now-pill" class="status-pill info">Ready</span><span id="now-loop" class="status-pill neutral hidden" title="Repeats until stopped"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>Repeat</span></div>
                         <div>
                             <div id="now-title" class="now-title"></div>
                             <div id="now-file" class="now-file mono muted"></div>
@@ -152,6 +152,7 @@
                     <span id="t-num" class="badge"></span>
                     <span id="t-title" class="cue-title-text"></span>
                     <span id="t-pill" class="status-pill info">Ready</span>
+                    <span id="t-loop" class="status-pill neutral hidden" title="Repeats until stopped"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>Repeat</span>
                 </div>
                 <div id="t-progress" class="progress"><div class="progress-fill"></div></div>
                 <div class="transport-times"><span id="t-elapsed">0:00</span><span id="t-remaining">-0:00</span></div>
@@ -234,6 +235,7 @@
                 <li><strong>Download</strong> saves a copy of playlist.js to your Downloads folder. Move it into the player folder to use it.</li>
                 <li>A song marked <span class="status-pill danger">Missing</span> isn't in the player's folder, or has been renamed.</li>
                 <li>When a song ends, the next song is cued but doesn't start until you press Space.</li>
+                <li>A song with <strong>Repeat until stopped</strong> turned on loops from its start point to its stop point until you press Space (pause), &larr; (back to start) or &darr; (next song).</li>
             </ul>
         </div>
     </div>
