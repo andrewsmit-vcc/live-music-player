@@ -1,4 +1,4 @@
-<!-- version: 3.5.0 -->
+<!-- version: 3.5.1 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1252,6 +1252,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
     const state = {
         showName: '',
         fileVersion: '',
+        savedAt: null,       // savedAt stamp of the playlist.js this player loaded or last saved (null = none)
         cues: [],            // { id, file, title, notes, volume, start, end, loop }
         currentId: null,     // the cue loaded in the player
         selectedId: null,    // the cue open in the Edit detail panel
@@ -1290,6 +1291,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         if (!data || typeof data !== 'object') return false;
         state.showName = cleanText(data.showName, 120);
         state.fileVersion = typeof data.version === 'string' ? data.version : '';
+        state.savedAt = typeof data.savedAt === 'string' ? data.savedAt.slice(0, 40) : '';
         const list = Array.isArray(data.cues) ? data.cues : [];
         let skipped = 0;
         for (const raw of list) {
@@ -2552,10 +2554,53 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         catch (e) { return 'player.html'; }
     }
 
-    async function restoreFolder() {
+    // Chrome gives every local .html file the same storage, so the connected folder is
+    // remembered per player location — otherwise a player in another folder would pick it up.
+    function pageFolderPath() {
+        try { return decodeURIComponent(location.pathname.replace(/[^/]*$/, '')); }
+        catch (e) { return location.pathname.replace(/[^/]*$/, ''); }
+    }
+    function pageFolderName() {
+        const parts = pageFolderPath().split('/').filter(Boolean);
+        const name = parts.length ? parts[parts.length - 1] : '';
+        return name.includes(':') ? '' : name;          // a drive root like C: has no usable name
+    }
+    function folderKey() { return 'dir:' + pageFolderPath(); }
+
+    // Returns '' if `h` is this player's own folder, otherwise a reason it isn't.
+    async function folderProblem(h) {
+        const expected = pageFolderName();
+        if (expected && h.name !== expected) {
+            return 'That folder is "' + h.name + '", but this player is in "' + expected + '".';
+        }
+        try { await h.getFileHandle(ownFileName()); } catch (e) {
+            return 'That folder doesn\'t contain ' + ownFileName() + '.';
+        }
+        // The folder's playlist.js must be the one this player loaded (or last saved).
+        let stamp = null;                                   // null = no playlist.js there
         try {
-            const h = await idb('readonly', s => s.get('dir'));
-            if (h && h.kind === 'directory') {
+            const text = await (await (await h.getFileHandle(PLAYLIST_FILE)).getFile()).text();
+            const m = /"savedAt"\s*:\s*"([^"]{1,40})"/.exec(text);
+            stamp = m ? m[1] : '';
+        } catch (e) { stamp = null; }
+        if (stamp !== state.savedAt) {
+            return 'That folder\'s playlist.js isn\'t the one this player loaded (it may be another show\'s folder, or the playlist was changed elsewhere — if so, reload the player).';
+        }
+        return '';
+    }
+
+    async function forgetFolder() {
+        dirHandle = null;
+        try { await idb('readwrite', s => s.delete(folderKey())); } catch (e) { /* nothing stored */ }
+        renderSaveStatus();
+    }
+
+    async function restoreFolder() {
+        try { await idb('readwrite', s => s.delete('dir')); } catch (e) { /* old shared key (before 3.5.1) */ }
+        try {
+            const h = await idb('readonly', s => s.get(folderKey()));
+            const expected = pageFolderName();
+            if (h && h.kind === 'directory' && (!expected || h.name === expected)) {
                 dirHandle = h;
                 renderSaveStatus();
             }
@@ -2575,14 +2620,13 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
             showToast('Could not open that folder', 'danger');
             return false;
         }
-        try {
-            await h.getFileHandle(ownFileName());
-        } catch (e) {
-            showToast('That folder doesn\'t contain ' + ownFileName() + ' — choose the folder the player is in', 'danger');
+        const problem = await folderProblem(h);
+        if (problem) {
+            showToast(problem + ' Choose the folder this player is in.', 'danger');
             return false;
         }
         dirHandle = h;
-        try { await idb('readwrite', s => s.put(h, 'dir')); } catch (e) { /* remembered for this session only */ }
+        try { await idb('readwrite', s => s.put(h, folderKey())); } catch (e) { /* remembered for this session only */ }
         renderSaveStatus();
         showToast('Connected to folder "' + h.name + '"');
         return true;
@@ -2602,11 +2646,11 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
     // ------------------------------------------------------------------
     // Saving playlist.js
     // ------------------------------------------------------------------
-    function buildPlaylistJs(version) {
+    function buildPlaylistJs(version, savedAt) {
         const data = {
             version: version,
             showName: state.showName,
-            savedAt: new Date().toISOString(),
+            savedAt: savedAt || new Date().toISOString(),
             cues: state.cues.map(c => ({
                 file: c.file, title: c.title, notes: c.notes, volume: c.volume, start: c.start, end: c.end, loop: c.loop
             })),
@@ -2630,7 +2674,8 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
 
     async function save() {
         const version = state.fileVersion ? bumpVersion(state.fileVersion) : '1.0.0';
-        const text = buildPlaylistJs(version);
+        const savedAt = new Date().toISOString();
+        const text = buildPlaylistJs(version, savedAt);
 
         if (!window.showDirectoryPicker) {
             downloadText(text);
@@ -2647,11 +2692,19 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
             showToast('Permission to save into the folder was not given', 'danger');
             return;
         }
+        // Never write into a folder that isn't this player's own.
+        const problem = await folderProblem(dirHandle);
+        if (problem) {
+            await forgetFolder();
+            showToast(problem + ' Nothing was saved. Click Save again to choose this player\'s folder.', 'danger');
+            return;
+        }
         try {
             const fh = await dirHandle.getFileHandle(PLAYLIST_FILE, { create: true });
             const w = await fh.createWritable();
             await w.write(text);
             await w.close();
+            state.savedAt = savedAt;
             markSaved(version);
             showToast('Saved playlist.js (version ' + version + ')');
         } catch (e) {
