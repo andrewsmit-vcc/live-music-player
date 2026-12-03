@@ -1,4 +1,4 @@
-<!-- version: 3.3.1 -->
+<!-- version: 3.3.2 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -308,6 +308,9 @@ input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
 .toggle input:focus-visible + .toggle-track { box-shadow: 0 0 0 3px rgba(79,70,229,0.2); }
 
 .form-actions { display: flex; justify-content: flex-end; gap: 1rem; margin-top: 2rem; flex-wrap: wrap; }
+/* Song editor: Remove / Duplicate / Cue this song always on one line, sharing the width */
+.detail-actions { flex-wrap: nowrap; gap: 0.5rem; }
+.detail-actions .btn { flex: 1 1 auto; min-width: 0; padding-left: 0.6rem; padding-right: 0.6rem; gap: 0.35rem; }
 
 /* ---------- Edit view ---------- */
 
@@ -1985,7 +1988,7 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
                 ])
             ]),
             el('small', { class: 'muted', text: 'Times as m:ss.s (e.g. 1:05.5). Leave "Stop at" empty to play to the end. To use the target buttons, cue this song, play it in the transport bar below and click at the moment you want.' }),
-            el('div', { class: 'form-actions' }, [
+            el('div', { class: 'form-actions detail-actions' }, [
                 el('button', { class: 'btn danger small', type: 'button', onclick: () => confirmRemove(cue.id) }, [icon('trash', 16), 'Remove']),
                 el('button', { class: 'btn small', type: 'button', title: 'Add this song again, as a separate entry (e.g. a reprise)', onclick: () => duplicateCue(cue.id) }, [icon('copy', 16), 'Duplicate']),
                 el('button', { class: 'btn primary small', type: 'button', disabled: isCurrent, onclick: () => { setCurrent(cue.id); renderDetail(); } }, [icon('play', 16), isCurrent ? 'Cued' : 'Cue this song'])
