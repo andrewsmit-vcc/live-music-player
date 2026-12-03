@@ -1,4 +1,4 @@
-<!-- version: 3.6.0 -->
+<!-- version: 3.7.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -2343,9 +2343,13 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         abort: null,
         token: '',          // per-session player token from the website
         lastSeq: 0,         // last command number carried out
-        conn: 'off',        // off | connecting | connected | offline
+        conn: 'off',        // off | connecting | connected | offline  (the website)
         msg: '',
-        lastOk: 0
+        lastOk: 0,
+        polledOk: false,    // at least one successful poll this session
+        phones: null,       // { active, paired, lastSeenAgo } from the website
+        phonesAt: 0,        // Date.now() when `phones` arrived
+        lastPhoneOk: null   // for opening/closing the pairing details when a phone comes or goes
     };
 
     function startRemote() {
@@ -2365,6 +2369,9 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         remote.token = '';
         remote.lastSeq = 0;
         remote.lastOk = 0;
+        remote.polledOk = false;
+        remote.phones = null;
+        remote.lastPhoneOk = null;
         setRemoteConn('off', '');
     }
 
@@ -2434,7 +2441,12 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
                 return;
             }
             if (r.status !== 200) { remoteFail(r.data.error); return; }
+            const ph = r.data.phones;
+            remote.phones = ph && typeof ph === 'object' && typeof ph.active === 'number' ? ph : null;
+            remote.phonesAt = Date.now();
+            remote.polledOk = true;
             remoteOk();
+            renderRemotePanel();
             let ran = false;
             for (const c of Array.isArray(r.data.commands) ? r.data.commands : []) {
                 if (!c || typeof c.seq !== 'number' || c.seq <= remote.lastSeq) continue;
@@ -2472,7 +2484,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
 
     function remoteOk() {
         remote.lastOk = Date.now();
-        if (remote.conn === 'offline') showToast('Phone remote reconnected');
+        if (remote.conn === 'offline') showToast('Remote website reachable again');
         if (remote.conn !== 'connected') setRemoteConn('connected', '');
     }
 
@@ -2492,13 +2504,42 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         try { return new URL(state.remote.url).host; } catch (e) { return ''; }
     }
 
-    // Pairing details are collapsed by default to save space; the choice is remembered on this computer.
+    // Overall remote status, from the website connection and the phones the website has seen:
+    //   unset       no website address set
+    //   connecting  starting up
+    //   nosite      can't reach the website
+    //   oldsite     website reachable but too old to report phones (needs redeploying)
+    //   waiting     website OK, no phone has paired with this code
+    //   asleep      a phone is paired but hasn't checked in for over a minute
+    //   phone       at least one phone is active — everything working
+    function remotePhase() {
+        if (!state.remote.url) return 'unset';
+        if (remote.conn === 'offline') return 'nosite';
+        if (remote.conn !== 'connected' || !remote.polledOk) return 'connecting';
+        if (!remote.phones) return 'oldsite';
+        if (remote.phones.active > 0) return 'phone';
+        return remote.phones.paired > 0 ? 'asleep' : 'waiting';
+    }
+
+    function agoText(secs) {
+        secs = Math.max(0, Math.round(secs));
+        if (secs < 2) return 'just now';
+        if (secs < 60) return secs + 's ago';
+        if (secs < 3600) return Math.round(secs / 60) + 'm ago';
+        return Math.round(secs / 3600) + 'h ago';
+    }
+
+    function phoneSeenAgo() {
+        if (!remote.phones || remote.phones.lastSeenAgo === null || remote.phones.lastSeenAgo === undefined) return null;
+        return Number(remote.phones.lastSeenAgo) + (Date.now() - remote.phonesAt) / 1000;
+    }
+
+    // The pairing details open by themselves while no phone is connected (so the code is
+    // visible) and fold away once a phone connects. The header still toggles them by hand.
     let remoteOpen = false;
-    try { remoteOpen = localStorage.getItem('lmp.remoteOpen') === '1'; } catch (e) { /* storage unavailable */ }
 
     function toggleRemoteDetails() {
         remoteOpen = !remoteOpen;
-        try { localStorage.setItem('lmp.remoteOpen', remoteOpen ? '1' : '0'); } catch (e) { /* not remembered */ }
         renderRemotePanel();
     }
 
@@ -2507,35 +2548,55 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         const on = state.mode === 'rehearsal';
         panel.classList.toggle('hidden', !on);
         if (!on) return;
+        const phase = remotePhase();
+        const phoneOk = phase === 'phone';
+        if (remote.lastPhoneOk !== phoneOk) {
+            remoteOpen = !phoneOk;
+            remote.lastPhoneOk = phoneOk;
+        }
         panel.classList.toggle('open', remoteOpen);
         $('remote-details').classList.toggle('hidden', !remoteOpen);
         $('remote-toggle').setAttribute('aria-expanded', remoteOpen ? 'true' : 'false');
-        const configured = !!state.remote.url;
+
+        const active = remote.phones ? remote.phones.active : 0;
+        const look = {
+            unset: ['Not set up', 'neutral'],
+            connecting: ['Connecting…', 'info'],
+            nosite: ['Can\'t reach website', 'danger'],
+            oldsite: ['Website connected', 'info'],
+            waiting: ['Waiting for phone', 'warning'],
+            asleep: ['Phone not active', 'warning'],
+            phone: ['Connected' + (active > 1 ? ' · ' + active + ' phones' : ''), 'success']
+        }[phase];
         const pill = $('remote-pill');
-        const look = !configured ? ['Not set up', 'neutral']
-            : remote.conn === 'connected' ? ['Connected', 'success']
-            : remote.conn === 'offline' ? ['Offline', 'danger']
-            : ['Connecting', 'info'];
         pill.textContent = look[0];
         pill.className = 'status-pill ' + look[1];
-        $('remote-code').textContent = configured ? fmtCode(state.remote.code) : '—';
+
+        $('remote-code').textContent = state.remote.url ? fmtCode(state.remote.code) : '—';
         $('remote-host').textContent = remoteHost();
+        const host = remoteHost() || 'the remote website';
         const msg = $('remote-msg');
-        msg.classList.toggle('danger', configured && remote.conn === 'offline');
-        msg.textContent = !configured
-            ? 'Add the remote website address in Edit mode to control the music from your phone.'
-            : remote.conn === 'offline'
-                ? (remote.msg || 'Can\'t reach the website.') + ' Retrying every ' + state.remote.pollSeconds + 's. Keyboard and buttons still work.'
-                : 'On your phone, open the website and enter this code.';
+        msg.classList.toggle('danger', phase === 'nosite');
+        msg.textContent = {
+            unset: 'Add the remote website address in Edit mode to control the music from your phone.',
+            connecting: 'Connecting to ' + host + '…',
+            nosite: (remote.msg || 'Can\'t reach the website.') + ' Retrying every ' + state.remote.pollSeconds + 's. Check the laptop\'s internet. Keyboard and buttons still work.',
+            oldsite: 'Connected to the website, but it can\'t report phones yet. Redeploy the website to see phone status.',
+            waiting: 'No phone has paired yet. On your phone, open ' + host + ' and enter this code.',
+            asleep: 'A phone is paired but hasn\'t checked in for over a minute. Its screen may be locked or the remote page closed. Open the remote page on the phone.',
+            phone: 'Phone connected. Commands reach the laptop within about ' + state.remote.pollSeconds + ' second' + (state.remote.pollSeconds === 1 ? '' : 's') + '.'
+        }[phase];
         renderRemoteSeen();
     }
 
     function renderRemoteSeen() {
         if (state.mode !== 'rehearsal') return;
         const seen = $('remote-seen');
-        if (!remote.lastOk) { seen.textContent = ''; return; }
-        const secs = Math.max(0, Math.round((Date.now() - remote.lastOk) / 1000));
-        seen.textContent = 'Last contact ' + (secs < 2 ? 'just now' : secs + 's ago');
+        const phase = remotePhase();
+        const phoneAgo = phoneSeenAgo();
+        if (phase === 'nosite') seen.textContent = remote.lastOk ? 'Website last reached ' + agoText((Date.now() - remote.lastOk) / 1000) : '';
+        else if ((phase === 'phone' || phase === 'asleep') && phoneAgo !== null) seen.textContent = 'Phone seen ' + agoText(phoneAgo);
+        else seen.textContent = '';
     }
     setInterval(renderRemoteSeen, 1000);
 

@@ -1,4 +1,4 @@
-# version: 1.2.0
+# version: 1.3.0
 """Live Music Player - rehearsal remote control.
 
 A single HTTP Cloud Run function (entry point: ``remote``) backed by Firestore.
@@ -54,6 +54,9 @@ MAX_SONGS = 500
 PAIR_MAX_FAILS = 10                      # wrong codes allowed per window...
 PAIR_WINDOW = 10 * 60                    # ...of 10 minutes
 STATUS_HEARTBEAT = 5                     # seconds between status writes when nothing changes
+PHONE_ACTIVE = 60                        # a phone counts as active if it checked in this recently
+PHONE_SEEN_WRITE = 15                    # record a phone's check-in at most this often (fewer writes)
+PHONE_FORGET = 7 * 24 * 3600             # drop phones not seen for a week
 KEEP_COMMANDS = 50
 ACTIONS = {"play", "pause", "next", "prev", "back", "restart", "cue", "cueplay"}   # cueplay = cue a song and play it
 PLAY_STATES = {"stopped", "playing", "paused"}
@@ -151,9 +154,24 @@ def _token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _make_phone_cookie(epoch):
+def _phone_id(nonce):
+    """Short, field-name-safe id for a paired phone (used in the session's `phones` map)."""
+    return hashlib.sha256(nonce.encode()).hexdigest()[:16]
+
+
+def _phones_summary(doc, now):
+    """{active, paired, lastSeenAgo} for the phones paired with the current code."""
+    seen = [float(t) for t in (doc.get("phones") or {}).values() if isinstance(t, (int, float))]
+    return {
+        "active": sum(1 for t in seen if now - t <= PHONE_ACTIVE),
+        "paired": len(seen),
+        "lastSeenAgo": round(now - max(seen), 1) if seen else None,
+    }
+
+
+def _make_phone_cookie(epoch, nonce):
     """Return (cookie_value, phone_payload) for a newly paired phone."""
-    phone = {"e": epoch, "x": int(time.time()) + COOKIE_MAX_AGE, "n": secrets.token_urlsafe(16)}
+    phone = {"e": epoch, "x": int(time.time()) + COOKIE_MAX_AGE, "n": nonce}
     payload = _b64(json.dumps(phone).encode())
     return payload + "." + _sign("phone", payload), phone
 
@@ -281,8 +299,11 @@ def player_register(request):
     def mutate(cur):
         cur = cur or {}
         epoch = int(cur.get("epoch", 0))
+        phones = {k: v for k, v in (cur.get("phones") or {}).items()
+                  if isinstance(v, (int, float)) and now - v <= PHONE_FORGET}
         if cur.get("codeHash") != code_hash:
             epoch += 1                    # a new code unpairs every phone
+            phones = {}
         seq = int(cur.get("cmdSeq", 0))
         new = {
             "showName": show_name,
@@ -300,6 +321,7 @@ def player_register(request):
             "ackSeq": seq,                # last command the laptop has carried out
             "pairFails": int(cur.get("pairFails", 0)),
             "pairWindowStart": float(cur.get("pairWindowStart", 0)),
+            "phones": phones,             # phone id -> last check-in time
         }
         return new, seq
 
@@ -344,7 +366,8 @@ def player_poll(request):
         for c in doc.get("commands") or []
         if isinstance(c, dict) and c.get("seq", 0) > ack and now - float(c.get("at", 0)) <= ttl
     ]
-    return _json({"commands": commands}, cors=True)
+    # Tell the laptop whether a phone is actually there, not just whether the website is.
+    return _json({"commands": commands, "phones": _phones_summary(doc, now)}, cors=True)
 
 
 # ----------------------------------------------------------------------------
@@ -357,6 +380,7 @@ def remote_pair(request):
     code = re.sub(r"\s", "", data.get("code", "")) if isinstance(data.get("code"), str) else ""
     code_hash = _code_hash(code) if re.fullmatch(r"\d{6}", code) else None
     now = time.time()
+    nonce = secrets.token_urlsafe(16)
 
     def mutate(cur):
         if not cur:
@@ -368,7 +392,10 @@ def remote_pair(request):
         if fails >= PAIR_MAX_FAILS:
             return None, ("locked", int(start + PAIR_WINDOW - now))
         if code_hash and hmac.compare_digest(str(cur.get("codeHash", "")), code_hash):
-            return None, ("ok", int(cur.get("epoch", 0)))
+            phones = dict(cur.get("phones") or {})
+            phones[_phone_id(nonce)] = now       # this phone counts as seen straight away
+            cur["phones"] = phones
+            return cur, ("ok", int(cur.get("epoch", 0)))
         cur["pairFails"] = fails + 1
         cur["pairWindowStart"] = start
         return cur, ("bad", 0)
@@ -383,7 +410,7 @@ def remote_pair(request):
         time.sleep(0.5)                   # slows down guessing
         return _err("That code isn't right. Check the code on the laptop.", 403)
 
-    cookie, phone = _make_phone_cookie(value)
+    cookie, phone = _make_phone_cookie(value, nonce)
     resp = _json({"ok": True, "csrf": _csrf_for(phone)})
     resp.set_cookie(COOKIE_NAME, cookie, max_age=COOKIE_MAX_AGE, secure=True,
                     httponly=True, samesite="Strict", path="/")
@@ -406,6 +433,10 @@ def remote_state(request):
     if not phone:
         return _err("Not paired", 401)
     now = time.time()
+    # Record that this phone checked in (throttled to keep Firestore writes low).
+    pid = _phone_id(phone["n"])
+    if now - float((doc.get("phones") or {}).get(pid, 0)) >= PHONE_SEEN_WRITE:
+        _update(SESSION_DOC, {"phones." + pid: now})
     return _json({
         "showName": doc.get("showName", ""),
         "songs": doc.get("songs") or [],
