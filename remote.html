@@ -1,4 +1,4 @@
-<!-- version: 1.2.1 -->
+<!-- version: 1.3.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -112,6 +112,19 @@ p { line-height: 1.5; color: var(--text-muted); }
 .status-pill.neutral { background: #f1f5f9; color: #475569; }
 
 .show-name { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem; }
+
+/* Red banner when something is wrong (taps won't work) */
+.alert {
+    background: #fee2e2;
+    border-left: 4px solid var(--danger);
+    border-radius: 8px;
+    padding: 0.85rem 1rem;
+    margin-bottom: 1rem;
+    color: #991b1b;
+    font-size: 0.9rem;
+    line-height: 1.45;
+}
+.alert strong { display: block; font-weight: 700; margin-bottom: 0.15rem; }
 
 /* Now playing card */
 .now { padding: 1.25rem; margin-bottom: 1rem; }
@@ -245,6 +258,7 @@ p { line-height: 1.5; color: var(--text-muted); }
 
     <!-- ===== Remote control ===== -->
     <section id="view-remote" class="hidden">
+        <div id="alert" class="alert hidden" role="alert"><strong id="alert-title"></strong><span id="alert-text"></span></div>
         <div id="show-name" class="show-name"></div>
 
         <div class="glass-panel now">
@@ -365,20 +379,65 @@ p { line-height: 1.5; color: var(--text-muted); }
     }
 
     // ---------- polling ----------
+    // ---------- connection status ----------
+    //   nointernet  the phone is offline
+    //   nosite      the website can't be reached
+    //   siteerror   the website answered with an error
+    //   laptop      the website is fine but the laptop isn't checking in
+    //   ok          everything working
+    let problem = null;       // { kind, detail } or null
+    let lastGoodAt = 0;       // performance.now() of the last successful refresh
+
+    function agoText(secs) {
+        secs = Math.max(0, Math.round(secs));
+        if (secs < 2) return 'just now';
+        if (secs < 60) return secs + 's ago';
+        if (secs < 3600) return Math.round(secs / 60) + 'm ago';
+        return Math.round(secs / 3600) + 'h ago';
+    }
+
+    function renderStatus() {
+        if (view !== 'remote') return;
+        let kind = problem ? problem.kind : (data && data.connected ? 'ok' : 'laptop');
+        const since = lastGoodAt ? ' Last update ' + agoText((performance.now() - lastGoodAt) / 1000) + '.' : '';
+        const laptopAgo = data ? agoText((Number(data.playerAge) || 0) + (performance.now() - fetchedAt) / 1000) : '';
+        const look = {
+            nointernet: ['No internet', 'danger', 'This phone is offline', 'Check Wi-Fi or mobile data. Taps won\'t reach the laptop.' + since],
+            nosite: ['Can\'t reach website', 'danger', 'Can\'t reach the website', 'Retrying every few seconds. Taps won\'t reach the laptop.' + since],
+            siteerror: ['Website problem', 'danger', 'The website had a problem', (problem && problem.detail ? problem.detail + ' ' : '') + 'Retrying every few seconds.' + since],
+            laptop: ['Laptop offline', 'danger', 'The laptop isn\'t connected', 'Laptop last seen ' + laptopAgo + '. Make sure the player is in Rehearsal mode and the laptop is online. Taps won\'t do anything until it reconnects.'],
+            ok: ['Connected', 'success', '', '']
+        }[kind];
+        setConn(look[0], look[1]);
+        $('alert').classList.toggle('hidden', kind === 'ok');
+        $('alert-title').textContent = look[2];
+        $('alert-text').textContent = look[3];
+    }
+    setInterval(renderStatus, 1000);
+
     async function refresh() {
         try {
             const r = await api('api/remote/state');
-            if (r.status === 401) { data = null; show('pair'); return; }
-            if (!r.ok) { setConn('Website error', 'danger'); return; }
-            data = r.data;
-            csrf = data.csrf || csrf;
-            fetchedAt = performance.now();
-            if (view !== 'remote') show('remote');
-            render();
+            if (r.status === 401) { data = null; problem = null; show('pair'); return; }
+            if (!r.ok) {
+                problem = { kind: 'siteerror', detail: (r.data && r.data.error) || ('Error ' + r.status + '.') };
+            } else {
+                data = r.data;
+                csrf = data.csrf || csrf;
+                fetchedAt = performance.now();
+                lastGoodAt = fetchedAt;
+                problem = null;
+                if (view !== 'remote') show('remote');
+                render();
+            }
         } catch (e) {
-            setConn('No connection', 'danger');
+            problem = { kind: navigator.onLine === false ? 'nointernet' : 'nosite' };
         }
+        renderStatus();
     }
+
+    window.addEventListener('offline', () => { problem = { kind: 'nointernet' }; renderStatus(); });
+    window.addEventListener('online', () => { refresh(); });
 
     function schedule() {
         clearTimeout(pollTimer);
@@ -475,8 +534,7 @@ p { line-height: 1.5; color: var(--text-muted); }
     function render() {
         const c = current();
         if (!c) return;
-        if (data.connected) setConn('Laptop connected', 'success');
-        else setConn('Laptop offline', 'danger');
+        renderStatus();
 
         $('show-name').textContent = data.showName || '';
         $('lag-hint').textContent = 'Commands reach the laptop within about ' + (data.pollSeconds || 2) + ' second' + (data.pollSeconds === 1 ? '' : 's') + '.';

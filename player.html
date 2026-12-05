@@ -1,4 +1,4 @@
-<!-- version: 3.5.1 -->
+<!-- version: 3.9.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -417,6 +417,7 @@ input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
 .remote-toggle:hover .chev { color: var(--accent); }
 .remote-toggle .chev { transition: all 0.2s ease; }
 .remote-panel.open .chev { transform: rotate(90deg); }
+.remote-actions:empty, .remote-actions:has(> .hidden:only-child) { display: none; }
 .remote-details { display: flex; flex-direction: column; gap: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color); }
 .remote-code { font-family: var(--font-mono); font-size: 2rem; font-weight: 700; letter-spacing: 0.12em; line-height: 1.1; }
 .remote-host { text-align: right; word-break: break-all; }
@@ -712,6 +713,20 @@ table.keys th { background: #f1f5f9; font-size: 0.75rem; font-weight: 600; text-
 #now-panel.is-missing { --now-color: var(--danger);  --now-ring: rgba(239,68,68,0.12);  --now-edge: #fecaca; --now-bg: #fef2f2; }
 #now-panel .progress { background: rgba(15,23,42,0.06); }   /* track stays visible on any tint */
 #now-panel .micro-label { color: var(--now-color); }
+
+/* Clock at the top right of the current song */
+.now-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.now-clock { font-size: clamp(1rem, 2.6vh, 1.5rem); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-muted); white-space: nowrap; }
+
+/* The current song's notes, when it has some, are orange so they can't be missed */
+#now-notes:not(.empty) {
+    background: #ffedd5;
+    border: 1px solid #fdba74;
+    border-left: 6px solid #f97316;
+    color: #7c2d12;
+    font-weight: 500;
+}
+#now-notes:not(.empty) .notes-label { color: #c2410c; }
 .now-title { font-size: clamp(1.2rem, min(4.2vh, 4.5vw), 2.25rem); }
 .now-panel .notes-box { flex: 0 1 auto; min-height: 3.2em; overflow-y: auto; font-size: clamp(0.95rem, 2.6vh, 1.3rem); }
 /* Fade the bottom edge when a long note doesn't fit, as a hint to scroll it */
@@ -769,6 +784,8 @@ body.theme-dark .notes-box { background: #0f1b33; border-left-color: #3b82f6; co
 body.theme-dark .notes-box .notes-label { color: #60a5fa; }
 body.theme-dark .notes-box.empty { background: #0d1424; border-left-color: #334155; color: #64748b; }
 body.theme-dark .notes-box.empty .notes-label { color: #64748b; }
+body.theme-dark #now-notes:not(.empty) { background: #2a1407; border-color: #7c2d12; border-left-color: #f97316; color: #fed7aa; }
+body.theme-dark #now-notes:not(.empty) .notes-label { color: #fb923c; }
 
 body.theme-dark .status-pill.success { background: #053f30; color: #6ee7b7; }
 body.theme-dark .status-pill.danger  { background: #450a0a; color: #fca5a5; }
@@ -938,7 +955,10 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
                     <!-- Left: current song with Next up beneath it -->
                     <div class="show-main">
                     <div id="now-panel" class="glass-panel now-panel">
-                        <div class="micro-label">Now <span id="now-pill" class="status-pill info">Ready</span><span id="now-loop" class="status-pill neutral hidden" title="Repeats until stopped"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>Repeat</span></div>
+                        <div class="now-head">
+                            <div class="micro-label">Now <span id="now-pill" class="status-pill info">Ready</span><span id="now-loop" class="status-pill neutral hidden" title="Repeats until stopped"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>Repeat</span></div>
+                            <div id="now-clock" class="now-clock" title="Current time"></div>
+                        </div>
                         <div>
                             <div id="now-title" class="now-title"></div>
                             <div id="now-file" class="now-file mono muted"></div>
@@ -999,6 +1019,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
                                 <div id="remote-host" class="remote-host muted small-text mono"></div>
                             </div>
                             <div id="remote-msg" class="remote-msg small-text"></div>
+                            <div class="remote-actions"><button id="btn-takeover" class="btn small primary hidden" type="button">Take over</button></div>
                         </div>
                     </div>
                     </div>
@@ -1511,6 +1532,28 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         scrollCurrentIntoView();
     }
 
+    // Keep the computer's sound output awake. Between cues, speakers, USB sound interfaces,
+    // HDMI and Bluetooth can go idle, and waking them delays the start of the next song by up
+    // to a second. A running Web Audio context playing pure silence keeps the output open.
+    // It is inaudible, touches no files and makes no network calls. Browsers only allow it to
+    // start after a click or key press, so it begins with the first one.
+    let keepAwakeCtx = null;
+    function keepAudioAwake() {
+        try {
+            if (!keepAwakeCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (!AC) return;
+                keepAwakeCtx = new AC();
+                const silence = keepAwakeCtx.createConstantSource();   // outputs exactly 0
+                silence.offset.value = 0;
+                silence.connect(keepAwakeCtx.destination);
+                silence.start();
+            }
+            if (keepAwakeCtx.state !== 'running') keepAwakeCtx.resume().catch(() => { /* retried on next input */ });
+        } catch (e) { /* not supported: playback still works, just without the keep-awake */ }
+    }
+    ['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, keepAudioAwake, true));
+
     function play() {
         const cue = currentCue();
         if (!cue) { showToast('No song to play — add songs in Edit mode', 'info'); return; }
@@ -1520,7 +1563,10 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
             return;
         }
         loadCurrent();
-        if (state.playState === 'stopped') {
+        keepAudioAwake();
+        // A stopped song is already parked at its start point. Only seek if it isn't, since a
+        // seek makes Chrome throw away the audio it has buffered and slows the start.
+        if (state.playState === 'stopped' && Math.abs(audio.currentTime - cue.start) > 0.05) {
             try { audio.currentTime = cue.start; } catch (e) { /* applied on load */ }
         }
         audio.volume = cue.volume / 100;
@@ -2153,6 +2199,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         document.body.classList.toggle('mode-live', state.mode !== 'edit');
         applyTheme();
         renderFullscreenButton();
+        renderClock();
         $('view-edit').classList.toggle('active', state.mode === 'edit');
         $('view-show').classList.toggle('active', state.mode !== 'edit');
 
@@ -2323,10 +2370,30 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         abort: null,
         token: '',          // per-session player token from the website
         lastSeq: 0,         // last command number carried out
-        conn: 'off',        // off | connecting | connected | offline
+        conn: 'off',        // off | connecting | connected | offline  (the website)
         msg: '',
-        lastOk: 0
+        lastOk: 0,
+        polledOk: false,    // at least one successful poll this session
+        phones: null,       // { active, paired, lastSeenAgo } from the website
+        phonesAt: 0,        // Date.now() when `phones` arrived
+        lastPhoneOk: null,  // for opening/closing the pairing details when a phone comes or goes
+        busy: null,         // { showName, seenAgo, at } when another player is using the remote website
+        force: false        // next registration takes over from another player ("Take over")
     };
+
+    // Identifies this player tab to the website, so leaving and re-entering Rehearsal mode
+    // (or reloading) isn't mistaken for a different player. Kept per tab, not shared.
+    const playerId = (() => {
+        let id = '';
+        try { id = sessionStorage.getItem('lmp.playerId') || ''; } catch (e) { /* storage unavailable */ }
+        if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
+            const a = new Uint8Array(16);
+            crypto.getRandomValues(a);
+            id = Array.from(a, x => x.toString(16).padStart(2, '0')).join('');
+            try { sessionStorage.setItem('lmp.playerId', id); } catch (e) { /* this page only */ }
+        }
+        return id;
+    })();
 
     function startRemote() {
         stopRemote();
@@ -2345,6 +2412,11 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         remote.token = '';
         remote.lastSeq = 0;
         remote.lastOk = 0;
+        remote.polledOk = false;
+        remote.phones = null;
+        remote.lastPhoneOk = null;
+        remote.busy = null;
+        remote.force = false;
         setRemoteConn('off', '');
     }
 
@@ -2353,10 +2425,15 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         const result = remote.token ? await remotePoll(gen) : await remoteRegister(gen);
         if (gen !== remote.gen || state.mode !== 'rehearsal') return;
         clearTimeout(remote.timer);
-        remote.timer = setTimeout(() => remoteTick(gen), result === 'soon' ? 300 : state.remote.pollSeconds * 1000);
+        // While another player has the remote, check back every few seconds (without taking over).
+        const wait = result === 'soon' ? 300 : remote.busy ? Math.max(5000, state.remote.pollSeconds * 1000) : state.remote.pollSeconds * 1000;
+        remote.timer = setTimeout(() => remoteTick(gen), wait);
     }
 
+    // The ONLY network call in the player. It refuses to run outside Rehearsal mode, so Show
+    // and Edit modes never contact the remote website (Google Cloud) — whatever else happens.
     async function remoteFetch(path, body, token) {
+        if (state.mode !== 'rehearsal') throw new Error('Remote is off outside Rehearsal mode');
         const ctrl = new AbortController();
         remote.abort = ctrl;
         const timeout = setTimeout(() => ctrl.abort(), 8000);
@@ -2377,19 +2454,29 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
     }
 
     async function remoteRegister(gen) {
+        const force = remote.force;
+        remote.force = false;
         try {
             const r = await remoteFetch('/api/player/register', {
                 code: state.remote.code,
                 showName: state.showName,
                 pollSeconds: state.remote.pollSeconds,
+                playerId: playerId,
+                force: force,
                 songs: state.cues.map(c => ({ title: c.title, notes: c.notes, length: round1(segmentLength(c)), loop: c.loop }))
             });
             if (gen !== remote.gen) return;
             if (r.status === 200 && typeof r.data.playerToken === 'string') {
                 remote.token = r.data.playerToken;
                 remote.lastSeq = Number(r.data.lastSeq) || 0;   // ignore anything queued before this session
+                if (remote.busy) showToast('Phone remote connected to this player');
+                remote.busy = null;
                 remoteOk();
                 return 'soon';                                  // report status straight away
+            }
+            if (r.status === 409 && r.data.error === 'busy') {  // another player is using the remote
+                setBusy(r.data.showName, r.data.seenAgo);
+                return;
             }
             remoteFail(r.data.error);
         } catch (e) {
@@ -2408,13 +2495,24 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         try {
             const r = await remoteFetch('/api/player/poll', { ack: remote.lastSeq, status: remoteStatus() }, remote.token);
             if (gen !== remote.gen) return;
-            if (r.status === 401) {          // the website started a new session — register again
+            if (r.status === 409) {          // another player took over the remote — wait, don't fight
                 remote.token = '';
-                remoteFail('The website session was replaced. Reconnecting…');
+                setBusy(r.data.showName, 0);
+                showToast('Another player took over the phone remote' + (r.data.showName ? ' ("' + String(r.data.showName).slice(0, 60) + '")' : ''), 'danger');
+                return;
+            }
+            if (r.status === 401) {          // the website lost the session — register again
+                remote.token = '';
+                remoteFail('The website session ended. Reconnecting…');
                 return;
             }
             if (r.status !== 200) { remoteFail(r.data.error); return; }
+            const ph = r.data.phones;
+            remote.phones = ph && typeof ph === 'object' && typeof ph.active === 'number' ? ph : null;
+            remote.phonesAt = Date.now();
+            remote.polledOk = true;
             remoteOk();
+            renderRemotePanel();
             let ran = false;
             for (const c of Array.isArray(r.data.commands) ? r.data.commands : []) {
                 if (!c || typeof c.seq !== 'number' || c.seq <= remote.lastSeq) continue;
@@ -2450,9 +2548,31 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         showToast('Phone: ' + REMOTE_LABELS[c.action] + songNo, 'info');
     }
 
+    function setBusy(showName, seenAgo) {
+        remote.busy = { showName: typeof showName === 'string' ? showName.slice(0, 120) : '', seenAgo: Number(seenAgo) || 0, at: Date.now() };
+        remote.phones = null;
+        remote.lastOk = Date.now();          // the website itself is fine
+        remote.conn = 'connected';
+        renderRemotePanel();
+    }
+
+    function confirmTakeover() {
+        const other = remote.busy && remote.busy.showName ? '"' + remote.busy.showName + '"' : 'the other show';
+        askConfirm({
+            title: 'Take over the phone remote?',
+            text: 'The player for ' + other + ' will stop receiving phone commands. Phones paired with it will need to enter this player\'s code, unless both use the same code.',
+            okLabel: 'Take over'
+        }, () => {
+            if (state.mode !== 'rehearsal' || !remote.busy) return;
+            remote.force = true;
+            clearTimeout(remote.timer);
+            remoteTick(remote.gen);
+        });
+    }
+
     function remoteOk() {
         remote.lastOk = Date.now();
-        if (remote.conn === 'offline') showToast('Phone remote reconnected');
+        if (remote.conn === 'offline') showToast('Remote website reachable again');
         if (remote.conn !== 'connected') setRemoteConn('connected', '');
     }
 
@@ -2472,13 +2592,43 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         try { return new URL(state.remote.url).host; } catch (e) { return ''; }
     }
 
-    // Pairing details are collapsed by default to save space; the choice is remembered on this computer.
+    // Overall remote status, from the website connection and the phones the website has seen:
+    //   unset       no website address set
+    //   connecting  starting up
+    //   nosite      can't reach the website
+    //   oldsite     website reachable but too old to report phones (needs redeploying)
+    //   waiting     website OK, no phone has paired with this code
+    //   asleep      a phone is paired but hasn't checked in for over a minute
+    //   phone       at least one phone is active — everything working
+    function remotePhase() {
+        if (!state.remote.url) return 'unset';
+        if (remote.conn === 'offline') return 'nosite';
+        if (remote.busy) return 'busy';
+        if (remote.conn !== 'connected' || !remote.polledOk) return 'connecting';
+        if (!remote.phones) return 'oldsite';
+        if (remote.phones.active > 0) return 'phone';
+        return remote.phones.paired > 0 ? 'asleep' : 'waiting';
+    }
+
+    function agoText(secs) {
+        secs = Math.max(0, Math.round(secs));
+        if (secs < 2) return 'just now';
+        if (secs < 60) return secs + 's ago';
+        if (secs < 3600) return Math.round(secs / 60) + 'm ago';
+        return Math.round(secs / 3600) + 'h ago';
+    }
+
+    function phoneSeenAgo() {
+        if (!remote.phones || remote.phones.lastSeenAgo === null || remote.phones.lastSeenAgo === undefined) return null;
+        return Number(remote.phones.lastSeenAgo) + (Date.now() - remote.phonesAt) / 1000;
+    }
+
+    // The pairing details open by themselves while no phone is connected (so the code is
+    // visible) and fold away once a phone connects. The header still toggles them by hand.
     let remoteOpen = false;
-    try { remoteOpen = localStorage.getItem('lmp.remoteOpen') === '1'; } catch (e) { /* storage unavailable */ }
 
     function toggleRemoteDetails() {
         remoteOpen = !remoteOpen;
-        try { localStorage.setItem('lmp.remoteOpen', remoteOpen ? '1' : '0'); } catch (e) { /* not remembered */ }
         renderRemotePanel();
     }
 
@@ -2487,37 +2637,67 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         const on = state.mode === 'rehearsal';
         panel.classList.toggle('hidden', !on);
         if (!on) return;
+        const phase = remotePhase();
+        const phoneOk = phase === 'phone';
+        if (remote.lastPhoneOk !== phoneOk) {
+            remoteOpen = !phoneOk;
+            remote.lastPhoneOk = phoneOk;
+        }
         panel.classList.toggle('open', remoteOpen);
         $('remote-details').classList.toggle('hidden', !remoteOpen);
         $('remote-toggle').setAttribute('aria-expanded', remoteOpen ? 'true' : 'false');
-        const configured = !!state.remote.url;
+
+        const active = remote.phones ? remote.phones.active : 0;
+        const look = {
+            unset: ['Not set up', 'neutral'],
+            connecting: ['Connecting…', 'info'],
+            nosite: ['Can\'t reach website', 'danger'],
+            busy: ['Another player connected', 'danger'],
+            oldsite: ['Website connected', 'info'],
+            waiting: ['Waiting for phone', 'warning'],
+            asleep: ['Phone not active', 'warning'],
+            phone: ['Connected' + (active > 1 ? ' · ' + active + ' phones' : ''), 'success']
+        }[phase];
         const pill = $('remote-pill');
-        const look = !configured ? ['Not set up', 'neutral']
-            : remote.conn === 'connected' ? ['Connected', 'success']
-            : remote.conn === 'offline' ? ['Offline', 'danger']
-            : ['Connecting', 'info'];
         pill.textContent = look[0];
         pill.className = 'status-pill ' + look[1];
-        $('remote-code').textContent = configured ? fmtCode(state.remote.code) : '—';
+
+        $('remote-code').textContent = state.remote.url ? fmtCode(state.remote.code) : '—';
         $('remote-host').textContent = remoteHost();
+        const host = remoteHost() || 'the remote website';
         const msg = $('remote-msg');
-        msg.classList.toggle('danger', configured && remote.conn === 'offline');
-        msg.textContent = !configured
-            ? 'Add the remote website address in Edit mode to control the music from your phone.'
-            : remote.conn === 'offline'
-                ? (remote.msg || 'Can\'t reach the website.') + ' Retrying every ' + state.remote.pollSeconds + 's. Keyboard and buttons still work.'
-                : 'On your phone, open the website and enter this code.';
+        msg.classList.toggle('danger', phase === 'nosite' || phase === 'busy');
+        $('btn-takeover').classList.toggle('hidden', phase !== 'busy');
+        msg.textContent = {
+            unset: 'Add the remote website address in Edit mode to control the music from your phone.',
+            connecting: 'Connecting to ' + host + '…',
+            nosite: (remote.msg || 'Can\'t reach the website.') + ' Retrying every ' + state.remote.pollSeconds + 's. Check the laptop\'s internet. Keyboard and buttons still work.',
+            oldsite: 'Connected to the website, but it can\'t report phones yet. Redeploy the website to see phone status.',
+            busy: 'The player for ' + (remote.busy && remote.busy.showName ? '"' + remote.busy.showName + '"' : 'another show') + ' is using the phone remote. Only one player can use it at a time. This one connects by itself when that player leaves Rehearsal mode, or click Take over.',
+            waiting: 'No phone has paired yet. On your phone, open ' + host + ' and enter this code.',
+            asleep: 'A phone is paired but hasn\'t checked in for over a minute. Its screen may be locked or the remote page closed. Open the remote page on the phone.',
+            phone: 'Phone connected. Commands reach the laptop within about ' + state.remote.pollSeconds + ' second' + (state.remote.pollSeconds === 1 ? '' : 's') + '.'
+        }[phase];
         renderRemoteSeen();
     }
 
     function renderRemoteSeen() {
         if (state.mode !== 'rehearsal') return;
         const seen = $('remote-seen');
-        if (!remote.lastOk) { seen.textContent = ''; return; }
-        const secs = Math.max(0, Math.round((Date.now() - remote.lastOk) / 1000));
-        seen.textContent = 'Last contact ' + (secs < 2 ? 'just now' : secs + 's ago');
+        const phase = remotePhase();
+        const phoneAgo = phoneSeenAgo();
+        if (phase === 'nosite') seen.textContent = remote.lastOk ? 'Website last reached ' + agoText((Date.now() - remote.lastOk) / 1000) : '';
+        else if ((phase === 'phone' || phase === 'asleep') && phoneAgo !== null) seen.textContent = 'Phone seen ' + agoText(phoneAgo);
+        else seen.textContent = '';
     }
     setInterval(renderRemoteSeen, 1000);
+
+    // Clock on the current-song panel (Show and Rehearsal)
+    function renderClock() {
+        if (state.mode === 'edit') return;
+        $('now-clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    }
+    setInterval(renderClock, 1000);
 
     function renderRemoteSettings() {
         const urlInput = $('remote-url');
@@ -2860,6 +3040,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         $('btn-fullscreen').addEventListener('mousedown', e => e.preventDefault());
         $('btn-new-code').addEventListener('click', confirmNewCode);
         $('remote-toggle').addEventListener('click', toggleRemoteDetails);
+        $('btn-takeover').addEventListener('click', confirmTakeover);
         $('remote-toggle').addEventListener('mousedown', e => e.preventDefault());   // keep keyboard focus on the page
 
         $('remote-url').addEventListener('input', (e) => e.target.classList.remove('invalid'));
