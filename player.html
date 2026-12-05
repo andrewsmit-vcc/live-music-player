@@ -1,4 +1,4 @@
-<!-- version: 3.8.0 -->
+<!-- version: 3.8.1 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -2405,7 +2405,10 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         remote.timer = setTimeout(() => remoteTick(gen), wait);
     }
 
+    // The ONLY network call in the player. It refuses to run outside Rehearsal mode, so Show
+    // and Edit modes never contact the remote website (Google Cloud) — whatever else happens.
     async function remoteFetch(path, body, token) {
+        if (state.mode !== 'rehearsal') throw new Error('Remote is off outside Rehearsal mode');
         const ctrl = new AbortController();
         remote.abort = ctrl;
         const timeout = setTimeout(() => ctrl.abort(), 8000);
