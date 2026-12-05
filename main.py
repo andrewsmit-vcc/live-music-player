@@ -1,4 +1,4 @@
-# version: 1.3.0
+# version: 1.4.0
 """Live Music Player - rehearsal remote control.
 
 A single HTTP Cloud Run function (entry point: ``remote``) backed by Firestore.
@@ -292,11 +292,22 @@ def player_register(request):
         })
     show_name = _text(data.get("showName"), 120)
     poll = int(_num(data.get("pollSeconds"), 1, 60, 2))
+    player_id = data.get("playerId") if isinstance(data.get("playerId"), str) else ""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", player_id):
+        player_id = ""
+    player_id_hash = _token_hash(player_id) if player_id else ""
+    force = data.get("force") is True
     token = secrets.token_urlsafe(32)
     code_hash = _code_hash(code)
     now = time.time()
 
     def mutate(cur):
+        # Only one player can use the phone remote at a time. Don't silently take over
+        # from a different player that is still active, unless asked to ("Take over").
+        if (cur and not force and cur.get("playerTokenHash") and _connected(cur, now)
+                and (not player_id_hash or cur.get("playerIdHash") != player_id_hash)):
+            return None, ("busy", {"showName": cur.get("showName", ""),
+                                   "seenAgo": round(max(0.0, now - float(cur.get("playerSeenAt", 0))), 1)})
         cur = cur or {}
         epoch = int(cur.get("epoch", 0))
         phones = {k: v for k, v in (cur.get("phones") or {}).items()
@@ -311,6 +322,7 @@ def player_register(request):
             "codeHash": code_hash,
             "epoch": epoch,
             "playerTokenHash": _token_hash(token),
+            "playerIdHash": player_id_hash,   # which player (browser tab) owns the session
             "pollSeconds": poll,
             "registeredAt": now,
             "playerSeenAt": now,
@@ -323,10 +335,12 @@ def player_register(request):
             "pairWindowStart": float(cur.get("pairWindowStart", 0)),
             "phones": phones,             # phone id -> last check-in time
         }
-        return new, seq
+        return new, ("ok", seq)
 
-    last_seq = _transact(SESSION_DOC, mutate)
-    return _json({"playerToken": token, "lastSeq": last_seq}, cors=True)
+    outcome, value = _transact(SESSION_DOC, mutate)
+    if outcome == "busy":
+        return _json({"error": "busy", "showName": value["showName"], "seenAgo": value["seenAgo"]}, 409, cors=True)
+    return _json({"playerToken": token, "lastSeq": value}, cors=True)
 
 
 def player_poll(request):
@@ -335,8 +349,11 @@ def player_poll(request):
     if not token or data is None:
         return _err("Bad request", 400, cors=True)
     doc = _read(SESSION_DOC)
-    if not doc or not hmac.compare_digest(str(doc.get("playerTokenHash", "")), _token_hash(token)):
+    if not doc:
         return _err("Session ended", 401, cors=True)
+    if not hmac.compare_digest(str(doc.get("playerTokenHash", "")), _token_hash(token)):
+        # Another player has started (or taken over) the rehearsal session.
+        return _json({"error": "replaced", "showName": doc.get("showName", "")}, 409, cors=True)
 
     ack = int(_num(data.get("ack"), 0, 1e12))
     raw = data.get("status") if isinstance(data.get("status"), dict) else {}

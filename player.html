@@ -1,4 +1,4 @@
-<!-- version: 3.7.0 -->
+<!-- version: 3.8.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -417,6 +417,7 @@ input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
 .remote-toggle:hover .chev { color: var(--accent); }
 .remote-toggle .chev { transition: all 0.2s ease; }
 .remote-panel.open .chev { transform: rotate(90deg); }
+.remote-actions:empty, .remote-actions:has(> .hidden:only-child) { display: none; }
 .remote-details { display: flex; flex-direction: column; gap: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color); }
 .remote-code { font-family: var(--font-mono); font-size: 2rem; font-weight: 700; letter-spacing: 0.12em; line-height: 1.1; }
 .remote-host { text-align: right; word-break: break-all; }
@@ -1018,6 +1019,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
                                 <div id="remote-host" class="remote-host muted small-text mono"></div>
                             </div>
                             <div id="remote-msg" class="remote-msg small-text"></div>
+                            <div class="remote-actions"><button id="btn-takeover" class="btn small primary hidden" type="button">Take over</button></div>
                         </div>
                     </div>
                     </div>
@@ -2349,8 +2351,24 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         polledOk: false,    // at least one successful poll this session
         phones: null,       // { active, paired, lastSeenAgo } from the website
         phonesAt: 0,        // Date.now() when `phones` arrived
-        lastPhoneOk: null   // for opening/closing the pairing details when a phone comes or goes
+        lastPhoneOk: null,  // for opening/closing the pairing details when a phone comes or goes
+        busy: null,         // { showName, seenAgo, at } when another player is using the remote website
+        force: false        // next registration takes over from another player ("Take over")
     };
+
+    // Identifies this player tab to the website, so leaving and re-entering Rehearsal mode
+    // (or reloading) isn't mistaken for a different player. Kept per tab, not shared.
+    const playerId = (() => {
+        let id = '';
+        try { id = sessionStorage.getItem('lmp.playerId') || ''; } catch (e) { /* storage unavailable */ }
+        if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
+            const a = new Uint8Array(16);
+            crypto.getRandomValues(a);
+            id = Array.from(a, x => x.toString(16).padStart(2, '0')).join('');
+            try { sessionStorage.setItem('lmp.playerId', id); } catch (e) { /* this page only */ }
+        }
+        return id;
+    })();
 
     function startRemote() {
         stopRemote();
@@ -2372,6 +2390,8 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         remote.polledOk = false;
         remote.phones = null;
         remote.lastPhoneOk = null;
+        remote.busy = null;
+        remote.force = false;
         setRemoteConn('off', '');
     }
 
@@ -2380,7 +2400,9 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         const result = remote.token ? await remotePoll(gen) : await remoteRegister(gen);
         if (gen !== remote.gen || state.mode !== 'rehearsal') return;
         clearTimeout(remote.timer);
-        remote.timer = setTimeout(() => remoteTick(gen), result === 'soon' ? 300 : state.remote.pollSeconds * 1000);
+        // While another player has the remote, check back every few seconds (without taking over).
+        const wait = result === 'soon' ? 300 : remote.busy ? Math.max(5000, state.remote.pollSeconds * 1000) : state.remote.pollSeconds * 1000;
+        remote.timer = setTimeout(() => remoteTick(gen), wait);
     }
 
     async function remoteFetch(path, body, token) {
@@ -2404,19 +2426,29 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
     }
 
     async function remoteRegister(gen) {
+        const force = remote.force;
+        remote.force = false;
         try {
             const r = await remoteFetch('/api/player/register', {
                 code: state.remote.code,
                 showName: state.showName,
                 pollSeconds: state.remote.pollSeconds,
+                playerId: playerId,
+                force: force,
                 songs: state.cues.map(c => ({ title: c.title, notes: c.notes, length: round1(segmentLength(c)), loop: c.loop }))
             });
             if (gen !== remote.gen) return;
             if (r.status === 200 && typeof r.data.playerToken === 'string') {
                 remote.token = r.data.playerToken;
                 remote.lastSeq = Number(r.data.lastSeq) || 0;   // ignore anything queued before this session
+                if (remote.busy) showToast('Phone remote connected to this player');
+                remote.busy = null;
                 remoteOk();
                 return 'soon';                                  // report status straight away
+            }
+            if (r.status === 409 && r.data.error === 'busy') {  // another player is using the remote
+                setBusy(r.data.showName, r.data.seenAgo);
+                return;
             }
             remoteFail(r.data.error);
         } catch (e) {
@@ -2435,9 +2467,15 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         try {
             const r = await remoteFetch('/api/player/poll', { ack: remote.lastSeq, status: remoteStatus() }, remote.token);
             if (gen !== remote.gen) return;
-            if (r.status === 401) {          // the website started a new session — register again
+            if (r.status === 409) {          // another player took over the remote — wait, don't fight
                 remote.token = '';
-                remoteFail('The website session was replaced. Reconnecting…');
+                setBusy(r.data.showName, 0);
+                showToast('Another player took over the phone remote' + (r.data.showName ? ' ("' + String(r.data.showName).slice(0, 60) + '")' : ''), 'danger');
+                return;
+            }
+            if (r.status === 401) {          // the website lost the session — register again
+                remote.token = '';
+                remoteFail('The website session ended. Reconnecting…');
                 return;
             }
             if (r.status !== 200) { remoteFail(r.data.error); return; }
@@ -2482,6 +2520,28 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         showToast('Phone: ' + REMOTE_LABELS[c.action] + songNo, 'info');
     }
 
+    function setBusy(showName, seenAgo) {
+        remote.busy = { showName: typeof showName === 'string' ? showName.slice(0, 120) : '', seenAgo: Number(seenAgo) || 0, at: Date.now() };
+        remote.phones = null;
+        remote.lastOk = Date.now();          // the website itself is fine
+        remote.conn = 'connected';
+        renderRemotePanel();
+    }
+
+    function confirmTakeover() {
+        const other = remote.busy && remote.busy.showName ? '"' + remote.busy.showName + '"' : 'the other show';
+        askConfirm({
+            title: 'Take over the phone remote?',
+            text: 'The player for ' + other + ' will stop receiving phone commands. Phones paired with it will need to enter this player\'s code, unless both use the same code.',
+            okLabel: 'Take over'
+        }, () => {
+            if (state.mode !== 'rehearsal' || !remote.busy) return;
+            remote.force = true;
+            clearTimeout(remote.timer);
+            remoteTick(remote.gen);
+        });
+    }
+
     function remoteOk() {
         remote.lastOk = Date.now();
         if (remote.conn === 'offline') showToast('Remote website reachable again');
@@ -2515,6 +2575,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
     function remotePhase() {
         if (!state.remote.url) return 'unset';
         if (remote.conn === 'offline') return 'nosite';
+        if (remote.busy) return 'busy';
         if (remote.conn !== 'connected' || !remote.polledOk) return 'connecting';
         if (!remote.phones) return 'oldsite';
         if (remote.phones.active > 0) return 'phone';
@@ -2563,6 +2624,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
             unset: ['Not set up', 'neutral'],
             connecting: ['Connecting…', 'info'],
             nosite: ['Can\'t reach website', 'danger'],
+            busy: ['Another player connected', 'danger'],
             oldsite: ['Website connected', 'info'],
             waiting: ['Waiting for phone', 'warning'],
             asleep: ['Phone not active', 'warning'],
@@ -2576,12 +2638,14 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         $('remote-host').textContent = remoteHost();
         const host = remoteHost() || 'the remote website';
         const msg = $('remote-msg');
-        msg.classList.toggle('danger', phase === 'nosite');
+        msg.classList.toggle('danger', phase === 'nosite' || phase === 'busy');
+        $('btn-takeover').classList.toggle('hidden', phase !== 'busy');
         msg.textContent = {
             unset: 'Add the remote website address in Edit mode to control the music from your phone.',
             connecting: 'Connecting to ' + host + '…',
             nosite: (remote.msg || 'Can\'t reach the website.') + ' Retrying every ' + state.remote.pollSeconds + 's. Check the laptop\'s internet. Keyboard and buttons still work.',
             oldsite: 'Connected to the website, but it can\'t report phones yet. Redeploy the website to see phone status.',
+            busy: 'The player for ' + (remote.busy && remote.busy.showName ? '"' + remote.busy.showName + '"' : 'another show') + ' is using the phone remote. Only one player can use it at a time. This one connects by itself when that player leaves Rehearsal mode, or click Take over.',
             waiting: 'No phone has paired yet. On your phone, open ' + host + ' and enter this code.',
             asleep: 'A phone is paired but hasn\'t checked in for over a minute. Its screen may be locked or the remote page closed. Open the remote page on the phone.',
             phone: 'Phone connected. Commands reach the laptop within about ' + state.remote.pollSeconds + ' second' + (state.remote.pollSeconds === 1 ? '' : 's') + '.'
@@ -2948,6 +3012,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         $('btn-fullscreen').addEventListener('mousedown', e => e.preventDefault());
         $('btn-new-code').addEventListener('click', confirmNewCode);
         $('remote-toggle').addEventListener('click', toggleRemoteDetails);
+        $('btn-takeover').addEventListener('click', confirmTakeover);
         $('remote-toggle').addEventListener('mousedown', e => e.preventDefault());   // keep keyboard focus on the page
 
         $('remote-url').addEventListener('input', (e) => e.target.classList.remove('invalid'));
