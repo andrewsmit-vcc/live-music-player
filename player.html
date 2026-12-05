@@ -1,4 +1,4 @@
-<!-- version: 3.8.1 -->
+<!-- version: 3.9.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1532,6 +1532,28 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         scrollCurrentIntoView();
     }
 
+    // Keep the computer's sound output awake. Between cues, speakers, USB sound interfaces,
+    // HDMI and Bluetooth can go idle, and waking them delays the start of the next song by up
+    // to a second. A running Web Audio context playing pure silence keeps the output open.
+    // It is inaudible, touches no files and makes no network calls. Browsers only allow it to
+    // start after a click or key press, so it begins with the first one.
+    let keepAwakeCtx = null;
+    function keepAudioAwake() {
+        try {
+            if (!keepAwakeCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (!AC) return;
+                keepAwakeCtx = new AC();
+                const silence = keepAwakeCtx.createConstantSource();   // outputs exactly 0
+                silence.offset.value = 0;
+                silence.connect(keepAwakeCtx.destination);
+                silence.start();
+            }
+            if (keepAwakeCtx.state !== 'running') keepAwakeCtx.resume().catch(() => { /* retried on next input */ });
+        } catch (e) { /* not supported: playback still works, just without the keep-awake */ }
+    }
+    ['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, keepAudioAwake, true));
+
     function play() {
         const cue = currentCue();
         if (!cue) { showToast('No song to play — add songs in Edit mode', 'info'); return; }
@@ -1541,7 +1563,10 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
             return;
         }
         loadCurrent();
-        if (state.playState === 'stopped') {
+        keepAudioAwake();
+        // A stopped song is already parked at its start point. Only seek if it isn't, since a
+        // seek makes Chrome throw away the audio it has buffered and slows the start.
+        if (state.playState === 'stopped' && Math.abs(audio.currentTime - cue.start) > 0.05) {
             try { audio.currentTime = cue.start; } catch (e) { /* applied on load */ }
         }
         audio.volume = cue.volume / 100;
