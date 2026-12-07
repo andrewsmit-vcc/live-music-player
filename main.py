@@ -1,4 +1,4 @@
-# version: 1.4.0
+# version: 1.4.1
 """Live Music Player - rehearsal remote control.
 
 A single HTTP Cloud Run function (entry point: ``remote``) backed by Firestore.
@@ -43,6 +43,19 @@ from google.cloud import firestore
 _prefix = os.environ.get("COLLECTION_PREFIX", "lmp_")
 PREFIX = _prefix if re.fullmatch(r"[A-Za-z0-9_]{0,20}", _prefix) else "lmp_"
 DATABASE = os.environ.get("FIRESTORE_DATABASE", "(default)")
+
+
+def _file_version(path, pattern):
+    """Read a file's version from its first-line version comment (shown on the phone page)."""
+    try:
+        with open(path, "rb") as fh:
+            m = re.search(pattern, fh.readline().decode("utf-8", "replace"))
+        return m.group(1) if m else "unknown"
+    except OSError:
+        return "unknown"
+
+
+SERVER_VERSION = _file_version(os.path.abspath(__file__), r"#\s*version:\s*([0-9A-Za-z.\-]{1,20})")
 
 CONFIG_DOC = (PREFIX + "config", "app")
 SESSION_DOC = (PREFIX + "session", "current")
@@ -538,8 +551,11 @@ _page_cache = None
 def _page():
     global _page_cache
     if _page_cache is None:
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "remote.html"), "rb") as fh:
+        page_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "remote.html")
+        with open(page_path, "rb") as fh:
             html = fh.read().decode("utf-8")
+        page_version = _file_version(page_path, r"<!--\s*version:\s*([0-9A-Za-z.\-]{1,20})\s*-->")
+        html = html.replace("__PAGE_VERSION__", page_version).replace("__SERVER_VERSION__", SERVER_VERSION)
 
         def hashes(tag):
             # Browsers hash inline code after turning CRLF into LF, so do the same.
