@@ -1,4 +1,4 @@
-<!-- version: 3.9.0 -->
+<!-- version: 3.10.0 -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1011,7 +1011,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
                             </span>
                         </button>
                         <div id="remote-details" class="remote-details hidden">
-                            <div class="remote-row">
+                            <div id="remote-code-row" class="remote-row">
                                 <div>
                                     <div class="label-like">Pairing code</div>
                                     <div id="remote-code" class="remote-code"></div>
@@ -2376,7 +2376,7 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         polledOk: false,    // at least one successful poll this session
         phones: null,       // { active, paired, lastSeenAgo } from the website
         phonesAt: 0,        // Date.now() when `phones` arrived
-        lastPhoneOk: null,  // for opening/closing the pairing details when a phone comes or goes
+        lastPhoneOk: null,  // last automatic open/closed choice for the details (see AUTO_OPEN)
         busy: null,         // { showName, seenAgo, at } when another player is using the remote website
         force: false        // next registration takes over from another player ("Take over")
     };
@@ -2607,15 +2607,25 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         if (remote.conn !== 'connected' || !remote.polledOk) return 'connecting';
         if (!remote.phones) return 'oldsite';
         if (remote.phones.active > 0) return 'phone';
-        return remote.phones.paired > 0 ? 'asleep' : 'waiting';
+        // A paired phone that has been quiet for over 2 hours is assumed not to be coming back.
+        const ago = phoneSeenAgo();
+        return remote.phones.paired > 0 && ago !== null && ago <= PHONE_GIVE_UP_SECS ? 'asleep' : 'waiting';
     }
+
+    const PHONE_GIVE_UP_SECS = 2 * 3600;
+
+    // Whether the details open by themselves in each status. The PIN shows automatically only
+    // while waiting for a phone; problems open to explain themselves (without the PIN); while a
+    // phone is connected or just not active, the panel stays folded (click to see the PIN).
+    const AUTO_OPEN = { unset: true, connecting: false, nosite: true, busy: true, oldsite: true, waiting: true, asleep: false, phone: false };
+    const SHOWS_PIN = { waiting: true, asleep: true, phone: true };
 
     function agoText(secs) {
         secs = Math.max(0, Math.round(secs));
         if (secs < 2) return 'just now';
         if (secs < 60) return secs + 's ago';
-        if (secs < 3600) return Math.round(secs / 60) + 'm ago';
-        return Math.round(secs / 3600) + 'h ago';
+        if (secs < 3600) return Math.floor(secs / 60) + 'm ago';
+        return Math.floor(secs / 3600) + 'h ago';
     }
 
     function phoneSeenAgo() {
@@ -2638,13 +2648,14 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
         panel.classList.toggle('hidden', !on);
         if (!on) return;
         const phase = remotePhase();
-        const phoneOk = phase === 'phone';
-        if (remote.lastPhoneOk !== phoneOk) {
-            remoteOpen = !phoneOk;
-            remote.lastPhoneOk = phoneOk;
+        const autoOpen = AUTO_OPEN[phase];
+        if (remote.lastPhoneOk !== autoOpen) {     // only when the automatic choice changes, so a click sticks
+            remoteOpen = autoOpen;
+            remote.lastPhoneOk = autoOpen;
         }
         panel.classList.toggle('open', remoteOpen);
         $('remote-details').classList.toggle('hidden', !remoteOpen);
+        $('remote-code-row').classList.toggle('hidden', !SHOWS_PIN[phase]);
         $('remote-toggle').setAttribute('aria-expanded', remoteOpen ? 'true' : 'false');
 
         const active = remote.phones ? remote.phones.active : 0;
@@ -2674,8 +2685,8 @@ body.theme-dark .modal-close:hover { color: var(--text-main); }
             nosite: (remote.msg || 'Can\'t reach the website.') + ' Retrying every ' + state.remote.pollSeconds + 's. Check the laptop\'s internet. Keyboard and buttons still work.',
             oldsite: 'Connected to the website, but it can\'t report phones yet. Redeploy the website to see phone status.',
             busy: 'The player for ' + (remote.busy && remote.busy.showName ? '"' + remote.busy.showName + '"' : 'another show') + ' is using the phone remote. Only one player can use it at a time. This one connects by itself when that player leaves Rehearsal mode, or click Take over.',
-            waiting: 'No phone has paired yet. On your phone, open ' + host + ' and enter this code.',
-            asleep: 'A phone is paired but hasn\'t checked in for over a minute. Its screen may be locked or the remote page closed. Open the remote page on the phone.',
+            waiting: (remote.phones && remote.phones.paired > 0 ? 'No phone has checked in for over 2 hours.' : 'No phone has paired yet.') + ' On your phone, open ' + host + ' and enter this code.',
+            asleep: 'The phone is probably locked or the remote page is closed. It reconnects by itself when you open the remote page again. Another phone can join with this code.',
             phone: 'Phone connected. Commands reach the laptop within about ' + state.remote.pollSeconds + ' second' + (state.remote.pollSeconds === 1 ? '' : 's') + '.'
         }[phase];
         renderRemoteSeen();
